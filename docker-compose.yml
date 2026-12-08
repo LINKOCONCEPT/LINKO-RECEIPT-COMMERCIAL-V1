@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: linko-cms-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: linko_cms
+      POSTGRES_USER: linko_dev
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_this_local_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - linko_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U linko_dev -d linko_cms"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+volumes:
+  linko_pgdata:

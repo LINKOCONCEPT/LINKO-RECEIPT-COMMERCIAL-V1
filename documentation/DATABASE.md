@@ -1,0 +1,1 @@
+See `database/README.md` and `database/schema.prisma`. Money is represented with fixed-precision Decimal in the initial model; currency-specific minor-unit and rounding policy must be formally approved before financial operations are implemented.

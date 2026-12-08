@@ -1,0 +1,13 @@
+# Security release checklist
+- [ ] No secrets or real customer data in repository/build artifacts
+- [ ] Authentication and MFA policy reviewed
+- [ ] Authorisation enforced on every API route
+- [ ] Tenant isolation tests pass
+- [ ] Input validation and output encoding reviewed
+- [ ] CORS, TLS, cookie and CSRF configuration reviewed
+- [ ] Rate limits and request size limits verified
+- [ ] Payment webhooks signature-verified and idempotent
+- [ ] Audit trail and privileged-action alerts tested
+- [ ] Dependency and vulnerability scan reviewed
+- [ ] Backup restore and incident response exercised
+- [ ] Independent security review completed
