@@ -1,0 +1,975 @@
+"use client";
+import Link from "next/link";
+import LanguageText from "./LanguageText";
+import { useEffect, useMemo, useState } from "react";
+import {
+  ReceiptText, Users, ChartNoAxesCombined, Settings, BookOpen,
+  Printer, MessageCircle, Plus, Search, Save, X, ChevronRight, Store
+} from "lucide-react";
+import {
+  DEFAULT_DATA, readData, writeData, money, requestPersistentStorage, normaliseReceipt
+} from "@/lib/store";
+import type { AppData, Customer, ReceiptRecord, PaymentMethod } from "@/lib/types";
+import {
+  cleanCustomerName, cleanCustomerPhone, normalizeCustomerPhone,
+  validateCustomerName, validateCustomerPhone
+} from "@/lib/customer-validation";
+import { shareReceiptImage } from "@/lib/receipt-sharing";
+import { loadBackendData } from "@/lib/backend-sync";
+import { api, clearSession } from "@/lib/api";
+import { syncPendingReceipts, getPendingQueueCount } from "@/lib/offline-queue";
+
+type Panel = "home" | "customers" | "sales" | "settings" | "book";
+
+const CUR: [string, string, string][] = [
+  ["NGN","₦","Nigeria"],["USD","$","United States"],["GBP","£","United Kingdom"],
+  ["EUR","€","Eurozone"],["AED","د.إ","UAE"],["GHS","₵","Ghana"],["ZAR","R","South Africa"],
+  ["CAD","C$","Canada"],["AUD","A$","Australia"],["KES","KSh","Kenya"],["INR","₹","India"],
+  ["JPY","¥","Japan"],["CNY","¥","China"],["SAR","﷼","Saudi Arabia"],["XOF","CFA","West African CFA"],
+  ["XAF","FCFA","Central African CFA"]
+];
+
+const toBackendMethod = (m: string) => {
+  switch (m) {
+    case "Cash": return "CASH";
+    case "Bank Transfer": return "BANK_TRANSFER";
+    case "Card": return "CARD";
+    case "POS": return "POS";
+    case "Pay Later (Credit)": return "PAY_LATER";
+    default: return "CASH";
+  }
+};
+
+function paymentLabel(payments: { amount: number }[], index: number, receiptTotal: number) {
+  const cumulative = payments.slice(0, index + 1).reduce((s, p) => s + Math.max(0, Number(p.amount) || 0), 0);
+  const prev = cumulative - Math.max(0, Number(payments[index]?.amount) || 0);
+  if (cumulative >= receiptTotal) return prev <= 0 ? "Full payment" : prev >= receiptTotal ? "Additional payment" : "Final payment";
+  return index === 0 ? "Deposit" : "Part payment";
+}
+
+export default function HomeApp({ userId, userEmail }: { userId: string; userEmail: string }) {
+  const [data, setData] = useState<AppData>(DEFAULT_DATA);
+  const [panel, setPanel] = useState<Panel>("home");
+  const [ready, setReady] = useState(false);
+  const [search, setSearch] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerAddress, setCustomerAddress] = useState("");
+  const [notice, setNotice] = useState("");
+  const [paymentReceiptId, setPaymentReceiptId] = useState<string | null>(null);
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null);
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("Cash");
+  const [paymentNote, setPaymentNote] = useState("");
+  const [language, setLanguage] = useState<"en" | "pidgin">("en");
+  const [showLanguageSetup, setShowLanguageSetup] = useState(false);
+  const [subscription, setSubscription] = useState<any | null>(null);
+  const [monthlyPrice, setMonthlyPrice] = useState<number>(1670);
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [lastReference, setLastReference] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+
+  const subStatus = subscription?.status || "LOADING";
+  const isReadOnly = Boolean(subscription?.readOnly);
+  const blockIfReadOnly = (
+    msg = "Subscription expired. Account is in Read-Only mode. Renew to continue."
+  ) => {
+    if (isReadOnly) { setNotice(msg); return true; }
+    return false;
+  };
+
+  const mergePending = (remote: AppData): AppData => {
+    try {
+      const local = readData(userId);
+      const pending = local.receipts.filter(r => r.syncStatus === "PENDING_SYNC");
+      if (pending.length === 0) return remote;
+      const existingIds = new Set(remote.receipts.map(r => r.id));
+      const extra = pending.filter(p => !existingIds.has(p.id));
+      return { ...remote, receipts: [...remote.receipts, ...extra] };
+    } catch { return remote; }
+  };
+
+  const syncFromBackend = async () => {
+    try {
+      const [remote, subRes] = await Promise.all([
+        loadBackendData(),
+        api.getSubscriptionStatus().catch(() => null)
+      ]);
+      if (remote) {
+        const merged = mergePending(remote);
+        setData(merged);
+        (writeData as any)(merged, userId, true);
+      }
+      if (subRes) {
+        setSubscription(subRes.subscription || subRes);
+        if (typeof subRes.monthlyPriceNgn === "number") setMonthlyPrice(subRes.monthlyPriceNgn);
+      }
+      setPendingCount(getPendingQueueCount());
+    } catch {}
+  };
+
+  useEffect(() => {
+    let active = true;
+    setData(readData(userId));
+    setReady(true);
+    void requestPersistentStorage();
+    setPendingCount(getPendingQueueCount());
+
+    try {
+      const saved = localStorage.getItem("linko-receipt-language");
+      if (saved === "pidgin" || saved === "en") setLanguage(saved);
+      else setShowLanguageSetup(true);
+    } catch { setShowLanguageSetup(true); }
+
+    (async () => {
+      try {
+        const [remote, subRes] = await Promise.all([
+          loadBackendData(),
+          api.getSubscriptionStatus().catch(() => null)
+        ]);
+        if (!active) return;
+        if (remote) {
+          const merged = mergePending(remote);
+          setData(merged);
+          (writeData as any)(merged, userId, true);
+        }
+        if (subRes) {
+          setSubscription(subRes.subscription || subRes);
+          if (typeof subRes.monthlyPriceNgn === "number") setMonthlyPrice(subRes.monthlyPriceNgn);
+        }
+        setPendingCount(getPendingQueueCount());
+      } catch {}
+    })();
+
+    return () => { active = false; };
+  }, [userId]);
+
+  // Auto-sync pending offline receipts: mount, focus, visibility, online, 20s interval
+  useEffect(() => {
+    const run = async () => {
+      if (typeof navigator === "undefined" || !navigator.onLine) return;
+      if (getPendingQueueCount() === 0) { setPendingCount(0); return; }
+      const res = await syncPendingReceipts(userId).catch(() => null);
+      if (res && res.synced > 0) setData(readData(userId));
+      setPendingCount(getPendingQueueCount());
+    };
+    void run();
+    window.addEventListener("online", run);
+    window.addEventListener("focus", run);
+    const onVis = () => { if (document.visibilityState === "visible") void run(); };
+    document.addEventListener("visibilitychange", onVis);
+    const t = setInterval(run, 20000);
+    return () => {
+      window.removeEventListener("online", run);
+      window.removeEventListener("focus", run);
+      document.removeEventListener("visibilitychange", onVis);
+      clearInterval(t);
+    };
+  }, [userId]);
+
+  useEffect(() => {
+    const onFocus = () => void syncFromBackend();
+    const onVis = () => { if (document.visibilityState === "visible") void syncFromBackend(); };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [userId]);
+
+  useEffect(() => {
+    if (panel === "customers" || panel === "book" || panel === "sales" || panel === "settings") {
+      void syncFromBackend();
+    }
+  }, [panel]);
+
+  const t = (en: string, pg: string) => language === "pidgin" ? pg : en;
+
+  function toggleLanguage() {
+    const next = language === "en" ? "pidgin" : "en";
+    setLanguage(next);
+    try { localStorage.setItem("linko-receipt-language", next); } catch {}
+  }
+
+  const today = new Date().toDateString();
+  const todayReceipts = useMemo(
+    () => data.receipts.filter(r => new Date(r.date).toDateString() === today),
+    [data.receipts, today]
+  );
+
+  const currencyTotals = (receipts: ReceiptRecord[]) => {
+    const totals = new Map<string, number>();
+    for (const r of receipts) {
+      const code = r.currency || data.settings.currency;
+      totals.set(code, (totals.get(code) || 0) + Number(r.total || 0));
+    }
+    return Array.from(totals.entries()).map(([code, total]) => ({
+      code, total,
+      symbol: CUR.find(c => c[0] === code)?.[1] || (code === data.settings.currency ? data.settings.currencySymbol : code)
+    }));
+  };
+
+  const todayTotals = currencyTotals(todayReceipts);
+  const now = new Date();
+  const weekStart = new Date(now);
+  weekStart.setHours(0, 0, 0, 0);
+  weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const weekReceipts = data.receipts.filter(r => new Date(r.date) >= weekStart && new Date(r.date) <= now);
+  const monthReceipts = data.receipts.filter(r => new Date(r.date) >= monthStart && new Date(r.date) <= now);
+  const weekTotals = currencyTotals(weekReceipts);
+  const monthTotals = currencyTotals(monthReceipts);
+  const symbol = data.settings.currencySymbol || "₦";
+  const formatTotals = (items: { code: string; total: number; symbol: string }[]) =>
+    items.length ? items.map(x => `${x.code} ${money(x.total, x.symbol)}`).join(" · ") : money(0, symbol);
+
+  const recentReceipts = [...data.receipts]
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    .slice(0, 5);
+
+  const selectedCustomer = data.customers.find(c => c.id === selectedCustomerId) || null;
+  const customerReceipts = selectedCustomer
+    ? data.receipts.map(normaliseReceipt).filter(r =>
+        r.customerId
+          ? r.customerId === selectedCustomer.id
+          : r.customerName.trim().toLowerCase() === selectedCustomer.name.trim().toLowerCase() &&
+            (r.customerPhone || "").trim() === (selectedCustomer.phone || "").trim()
+      )
+    : [];
+
+  const customerTotal = currencyTotals(customerReceipts);
+  const customerPaid = currencyTotals(customerReceipts.map(r => ({ ...r, total: r.amountPaid })));
+  const customerOutstanding = currencyTotals(customerReceipts.map(r => ({ ...r, total: r.balance || 0 })));
+
+  async function saveCustomer() {
+    if (blockIfReadOnly("Read-Only mode: renew to add customers.")) return;
+    const nameErr = validateCustomerName(customerName);
+    if (nameErr) { setNotice(nameErr); return; }
+    const phoneErr = validateCustomerPhone(customerPhone);
+    if (phoneErr) { setNotice(phoneErr); return; }
+    if (!customerName.trim()) { setNotice("Please enter the customer name."); return; }
+    const normalizedPhone = normalizeCustomerPhone(customerPhone);
+    const normalizedName = customerName.trim();
+    const normalizedAddress = customerAddress.trim();
+    setBusy(true);
+    try {
+      const res = await api.createCustomer({ name: normalizedName, phone: normalizedPhone || undefined, address: normalizedAddress || undefined });
+      const saved = res.customer;
+      const existing = data.customers.find(c => c.id === saved.id);
+      const nextCustomers = existing
+        ? data.customers.map(c => c.id === saved.id ? { ...c, ...saved } : c)
+        : [{ id: saved.id, name: saved.name, phone: saved.phone || "", address: saved.address || undefined, outstandingDebt: 0, receiptCount: 0, lastPurchase: null } as Customer, ...data.customers];
+      const nextData = { ...data, customers: nextCustomers };
+      (writeData as any)(nextData, userId, true);
+      setData(nextData);
+      setCustomerName(""); setCustomerPhone(""); setCustomerAddress("");
+      setNotice("Customer saved successfully.");
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not save customer.");
+    } finally { setBusy(false); }
+  }
+
+  async function saveSettings(form: HTMLFormElement) {
+    if (blockIfReadOnly("Read-Only mode: renew to change business settings.")) return;
+    const fd = new FormData(form);
+    const currency = CUR.find(c => c[0] === String(fd.get("currency"))) || CUR[0];
+    const dateFormat = String(fd.get("dateFormat") || "DD/MM/YYYY");
+    const businessName = String(fd.get("businessName") || "").trim() || "Your Business Name";
+    const businessPhone = String(fd.get("businessPhone") || "").trim();
+    const bankName = String(fd.get("bankName") || "").trim();
+    const accountNumber = String(fd.get("accountNumber") || "").trim();
+    const accountName = String(fd.get("accountName") || "").trim();
+    const showBankDetails = fd.get("showBankDetails") === "on";
+    const vatPercentage = Number(fd.get("vatPercentage") || 0);
+    const paperSize = String(fd.get("paperSize") || "80mm");
+    const footerMessage = String(fd.get("footerMessage") || "").trim();
+    const signatureText = String(fd.get("signatureText") || "").trim();
+    const logoUrl = String(fd.get("logoUrl") || "").trim();
+
+    setBusy(true);
+    try {
+      await api.updateSettings({
+        name: businessName,
+        phone: businessPhone || undefined,
+        defaultCurrency: currency[0],
+        dateFormat,
+        bankName: bankName || undefined,
+        accountNumber: accountNumber || undefined,
+        accountName: accountName || undefined,
+        showBankDetails,
+        vatPercentage,
+        paperSize,
+       footerMessage: footerMessage || undefined,
+  signatureText: signatureText || undefined,
+  logoUrl: logoUrl || undefined
+});
+      const next: AppData = {
+        ...data,
+        settings: {
+          businessName, businessPhone, currency: currency[0], currencySymbol: currency[1], dateFormat,
+          bankName, accountNumber, accountName, showBankDetails, vatPercentage, paperSize, footerMessage, signatureText, logoUrl
+} as any
+      };
+      (writeData as any)(next, userId, true);
+      setData(next);
+      setNotice("Business settings saved.");
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Settings could not be saved.");
+    } finally { setBusy(false); }
+  }
+
+  async function addPayment() {
+    if (blockIfReadOnly("Read-Only mode: renew to record payments.")) return;
+    const receipt = data.receipts.find(r => r.id === paymentReceiptId);
+    const amount = Number(paymentAmount);
+    if (!receipt || !Number.isFinite(amount) || amount <= 0) { setNotice("Enter a payment amount greater than zero."); return; }
+    const current = normaliseReceipt(receipt);
+    const remaining = Math.max(0, current.total - current.amountPaid);
+    if (amount > remaining) { setNotice("Payment cannot be greater than the outstanding balance."); return; }
+    if (current.syncStatus === "PENDING_SYNC") {
+      setNotice("This receipt is saved offline. Reconnect to sync it before adding payments.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.addPayment(receipt.id, { amount, method: toBackendMethod(paymentMethod), notes: paymentNote.trim() || undefined });
+      const updated = normaliseReceipt({
+        ...current,
+        payments: [...(current.payments || []), { id: crypto.randomUUID(), amount, method: paymentMethod, paidAt: new Date().toISOString(), note: paymentNote.trim() || undefined }]
+      });
+      const nextData = { ...data, receipts: data.receipts.map(r => r.id === receipt.id ? updated : r) };
+      (writeData as any)(nextData, userId, true);
+      setData(nextData);
+      setPaymentReceiptId(null); setPaymentAmount(""); setPaymentMethod("Cash"); setPaymentNote("");
+      setNotice("Payment recorded. Receipt balance updated.");
+      void syncFromBackend();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Payment could not be confirmed.");
+    } finally { setBusy(false); }
+  }
+
+  async function handleRenew() {
+    setCheckoutBusy(true); setNotice("");
+    try {
+      const res = await api.initCheckout();
+      if (res?.reference) setLastReference(res.reference);
+      if (res?.checkoutUrl) window.location.href = res.checkoutUrl;
+      else if (res?.reference) setNotice(`Checkout reference created: ${res.reference}.`);
+      else setNotice("Unable to initialize checkout.");
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Unable to start renewal.");
+    } finally { setCheckoutBusy(false); }
+  }
+
+  async function shareReceipt(r: ReceiptRecord) {
+    if (blockIfReadOnly("Read-Only mode: printing and sharing are disabled until renewal.")) return;
+    const sym = r.currencySymbol || (r.currency === data.settings.currency ? symbol : (CUR.find(c => c[0] === r.currency)?.[1] || ""));
+    setNotice("Preparing receipt for sharing…");
+    try { setNotice(await shareReceiptImage(normaliseReceipt(r), sym, (data.settings as any).logoUrl || undefined)); }
+    catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") setNotice("Sharing cancelled.");
+      else setNotice(error instanceof Error ? error.message : "Unable to share this receipt.");
+    }
+  }
+
+  const appVersion = "1.2.1";
+
+async function handleClearData() {
+  if (!window.confirm("Clear local cached data on this device? Pending offline receipts will be lost.")) return;
+  try {
+    Object.keys(localStorage).forEach(k => {
+      if (k.startsWith("linko-") && k !== "linko-receipt-language") localStorage.removeItem(k);
+    });
+  } catch {}
+  setNotice("Local cache cleared.");
+  setTimeout(() => window.location.reload(), 800);
+}
+
+async function handleDeleteAccount() {
+  if (!window.confirm("This will permanently delete your account and all business records. Continue?")) return;
+  try {
+    const token = (await import("@/lib/api")).getToken();
+    const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
+    const res = await fetch(`${API_URL}/api/auth/account`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error("Delete failed");
+    clearSession();
+    window.location.replace("/login");
+  } catch (e: any) {
+    setNotice(e?.message || "Could not delete account. Contact support.");
+  }
+}
+
+const subEnd = subscription?.subscriptionEndDate ? new Date(subscription.subscriptionEndDate).toLocaleDateString("en-GB") : "—";
+  const linkoShortId = `LNK-${userId.replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+
+  return (
+    <LanguageText lang={language}>
+      <main className="shell">
+        <header className="topbar">
+          <Link href="/" className="brand">
+            <img className="brand-logo" src="/linkoconcept-master-logo.webp" alt="LINKOCONCEPT" onError={e => { e.currentTarget.style.display = "none"; }} />
+            <span><b>LINKO</b><small>RECEIPT</small></span>
+          </Link>
+          <div className="top-actions">
+            <span className="auth-user-email">{userEmail}</span>
+            <button className="auth-logout" onClick={() => { clearSession(); window.location.replace("/login"); }}>Sign out</button>
+            <button className="language-toggle" onClick={toggleLanguage}>{language === "en" ? "English" : "Pidgin"} · Switch language</button>
+            <div className="business-head"><Store size={15} /><span>{data.settings.businessName}</span></div>
+          </div>
+        </header>
+
+        {subscription?.warning && (
+          <div className="notice" role="status" style={{ borderLeft: "4px solid #c5a059", background: isReadOnly ? "#fef2f2" : "#fffbeb" }}>
+            <span>{subscription.warning}</span>
+          </div>
+        )}
+
+        {pendingCount > 0 && (
+          <div className="notice" role="status" style={{ borderLeft: "4px solid #c5a059", background: "#fffbeb" }}>
+            <span>{pendingCount} receipt(s) saved offline — waiting to sync when online.</span>
+          </div>
+        )}
+
+        <section className="welcome">
+          <div>
+            <p className="eyebrow">MADE IN NIGERIA · TRUSTED GLOBALLY</p>
+            <h1>Good business starts with a clear record.</h1>
+            <p className="muted">Create professional receipts and keep your daily sales organized.</p>
+          </div>
+          <div className="today-chip">
+            <span>{t("Today's sales", "Today Market")}</span>
+            <strong>{formatTotals(todayTotals)}</strong>
+            <small>{todayReceipts.length} receipt(s)</small>
+          </div>
+        </section>
+
+        <nav className="nav-grid" aria-label="Main navigation">
+          <button
+            className={panel === "home" ? "nav-card active" : "nav-card"}
+            onClick={() => { if (blockIfReadOnly("Read-Only mode: renew to create new receipts.")) return; setPanel("home"); }}
+          >
+            <ReceiptText /><b>{t("Make Receipt", "Make Receipt")}</b><small>{t("Start a sale", "Start sale")}</small>
+          </button>
+          <button className={panel === "customers" ? "nav-card active" : "nav-card"} onClick={() => setPanel("customers")}><Users /><b>{t("Customers", "My Customers")}</b><small>{data.customers.length} saved</small></button>
+          <button className={panel === "sales" ? "nav-card active" : "nav-card"} onClick={() => setPanel("sales")}><ChartNoAxesCombined /><b>{t("Today Sales", "Today Market")}</b><small>{t("Daily summary", "Daily summary")}</small></button>
+          <button className={panel === "settings" ? "nav-card active" : "nav-card"} onClick={() => setPanel("settings")}><Settings /><b>{t("Settings", "Set Am")}</b><small>{t("Business details", "Business details")}</small></button>
+        </nav>
+
+        {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Dismiss"><X size={16} /></button></div>}
+
+        {panel === "home" && (
+          <section className="panel">
+            <div className="section-heading">
+              <div><p className="eyebrow">NEW TRANSACTION</p><h2>{t("Customer details", "Customer details")}</h2></div>
+              <span className="step-tag">STEP 1</span>
+            </div>
+            <div className="form-grid">
+              <label>{t("Customer name", "Customer name")}
+                <input list="home-customer-suggestions" value={customerName} maxLength={60} autoComplete="name"
+                  onChange={e => {
+                    setCustomerName(cleanCustomerName(e.target.value));
+                    const c = data.customers.find(x => x.name.toLowerCase() === e.target.value.toLowerCase());
+                    setCustomerPhone(c?.phone || ""); setCustomerAddress(c?.address || "");
+                  }} placeholder="Enter customer name" />
+                <datalist id="home-customer-suggestions">
+                  {data.customers.map((c, i) => <option key={`hc-${c.id || i}-${i}`} value={c.name}>{c.phone}</option>)}
+                </datalist>
+              </label>
+              <label>Customer phone<input value={customerPhone} maxLength={20} autoComplete="tel" onChange={e => setCustomerPhone(cleanCustomerPhone(e.target.value))} placeholder="080… or +234… / +44…" inputMode="tel" /></label>
+              <label>Customer address (Optional)<input value={customerAddress} maxLength={180} onChange={e => setCustomerAddress(e.target.value)} placeholder="Street, area or city (optional)" /></label>
+            </div>
+
+            <div className="section-heading compact">
+              <div><p className="eyebrow">RECENT ACTIVITY</p><h2>Recent receipts</h2></div>
+              <button className="secondary-btn" onClick={() => setPanel("book")}>Open receipt book</button>
+            </div>
+            <div className="record-list">
+              {recentReceipts.map((r, i) => (
+                <div className="record" key={`rr-${r.id || i}-${i}`}>
+                  <span className="avatar"><ReceiptText /></span>
+                  <span className="record-main">
+                    <b>{r.customerName || "Walk-in customer"}</b>
+                    <small>{r.number} · {new Date(r.date).toLocaleDateString("en-GB")}</small>
+                    {r.syncStatus === "PENDING_SYNC" && (
+                      <small style={{ color: "#92400e", fontWeight: 700 }}>PENDING SYNC</small>
+                    )}
+                  </span>
+                  <strong>{money(r.total, r.currencySymbol || CUR.find(c => c[0] === r.currency)?.[1] || symbol)}</strong>
+                </div>
+              ))}
+              {recentReceipts.length === 0 && <p className="empty-inline">No receipts yet.</p>}
+            </div>
+
+            <div className="section-heading compact"><div><p className="eyebrow">CHOOSE A PORTFOLIO</p><h2>What are you selling?</h2></div></div>
+            <div className="portfolio-grid">
+              {["Services", "Products", "Other"].map((type) => (
+                <Link
+                  key={type}
+                  href={`/receipt?type=${encodeURIComponent(type)}&customer=${encodeURIComponent(customerName)}&phone=${encodeURIComponent(customerPhone)}&address=${encodeURIComponent(customerAddress)}`}
+                  className="portfolio"
+                  onClick={(e) => {
+                    if (isReadOnly) {
+                      e.preventDefault();
+                      setNotice("Read-Only mode: renew to create new receipts.");
+                    }
+                  }}
+                >
+                  <span className="portfolio-icon">{type === "Services" ? "✦" : type === "Products" ? "▦" : "＋"}</span>
+                  <b>{type}</b>
+                  <small>{type === "Services" ? "Work and professional services" : type === "Products" ? "Goods and physical items" : "Any other transaction"}</small>
+                  <ChevronRight />
+                </Link>
+              ))}
+            </div>
+
+            <button className="receipt-book" onClick={() => setPanel("book")}>
+              <span className="book-icon"><BookOpen /></span>
+              <span><b>Open Receipt Book</b><small>Find, review and share previous receipts</small></span>
+              <ChevronRight />
+            </button>
+          </section>
+        )}
+
+        {panel === "customers" && (
+          <section className="panel">
+            {selectedCustomer ? (
+              <>
+                <div className="section-heading">
+                  <div><p className="eyebrow">CUSTOMER ACCOUNT</p><h2>{selectedCustomer.name}</h2></div>
+                  <button className="secondary-btn" onClick={() => setSelectedCustomerId(null)}>← Directory</button>
+                </div>
+                <div className="customer-profile">
+                  <div className="customer-profile-top">
+                    <span className="avatar large-avatar">{selectedCustomer.name.slice(0, 1).toUpperCase()}</span>
+                    <div><b>{selectedCustomer.name}</b><small>{selectedCustomer.phone || "No phone number saved"}</small>{selectedCustomer.address && <small>{selectedCustomer.address}</small>}</div>
+                  </div>
+                  <div className="customer-stats">
+                    <div><small>Total purchases</small><b>{formatTotals(customerTotal)}</b><span>{customerReceipts.length} receipt(s)</span></div>
+                    <div><small>Total payments</small><b>{formatTotals(customerPaid)}</b></div>
+                    <div><small>Outstanding</small><b className={customerOutstanding.some(x => x.total > 0) ? "balance-due" : "balance-clear"}>{formatTotals(customerOutstanding)}</b></div>
+                  </div>
+                </div>
+                <div className="section-heading compact"><div><p className="eyebrow">ACCOUNT ACTIVITY</p><h2>Transaction history</h2></div></div>
+                <div className="record-list">
+                  {customerReceipts.slice().reverse().map((r, i) => (
+                    <button className="customer-transaction" key={`ct-${r.id || i}-${i}`} onClick={() => setSelectedReceiptId(r.id)}>
+                      <span className="avatar"><ReceiptText /></span>
+                      <span className="record-main">
+                        <b>{r.number}</b>
+                        <small>{new Date(r.date).toLocaleString("en-GB")} · {r.syncStatus === "PENDING_SYNC" ? "PENDING SYNC" : r.paymentStatus}</small>
+                        <small>Paid {money(r.amountPaid, symbol)} · Due {money(r.balance || 0, symbol)}</small>
+                      </span>
+                      <strong>{money(r.total, symbol)}</strong><ChevronRight />
+                    </button>
+                  ))}
+                  {customerReceipts.length === 0 && <div className="empty"><ReceiptText /><b>No transactions yet</b><span>Receipts issued to this customer will appear here.</span></div>}
+                </div>
+                <button
+                  className="primary-btn wide customer-sale-btn"
+                  onClick={() => {
+                    if (blockIfReadOnly("Read-Only mode: renew to create a new sale.")) return;
+                    setCustomerName(selectedCustomer.name);
+                    setCustomerPhone(selectedCustomer.phone);
+                    setCustomerAddress(selectedCustomer.address || "");
+                    setPanel("home");
+                    setSelectedCustomerId(null);
+                  }}
+                >
+                  ＋ New sale for this customer
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="section-heading">
+                  <div><p className="eyebrow">CUSTOMER DIRECTORY</p><h2>Customers</h2></div>
+                  <span className="step-tag">{data.customers.length} SAVED</span>
+                </div>
+
+                {isReadOnly ? (
+                  <p className="hint">Read-Only mode: adding customers is disabled until renewal.</p>
+                ) : (
+                  <div className="inline-form customer-add-form">
+                    <input value={customerName} maxLength={60} autoComplete="name" onChange={e => setCustomerName(cleanCustomerName(e.target.value))} placeholder="Customer name" />
+                    <input value={customerPhone} maxLength={20} autoComplete="tel" onChange={e => setCustomerPhone(cleanCustomerPhone(e.target.value))} placeholder="080… or +234… / +44…" inputMode="tel" />
+                    <input value={customerAddress} maxLength={180} onChange={e => setCustomerAddress(e.target.value)} placeholder="Customer address (Optional)" />
+                    <button className="primary-btn" onClick={() => void saveCustomer()} disabled={busy}><Plus size={17} /> {busy ? "Saving…" : "Add"}</button>
+                  </div>
+                )}
+
+                <div className="search-box"><Search size={17} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search customers" /></div>
+                <div className="record-list">
+                  {data.customers
+                    .filter(c => (c.name + " " + (c.phone || "") + " " + (c.address || "")).toLowerCase().includes(search.toLowerCase()))
+                    .map((c: any, i) => (
+                      <button className="record customer-row" key={`cr-${c.id || i}-${i}`} onClick={() => setSelectedCustomerId(c.id)}>
+                        <span className="avatar">{c.name.slice(0, 1).toUpperCase()}</span>
+                        <span className="record-main">
+                          <b>{c.name}</b>
+                          <small>{c.phone || "No phone number"}</small>
+                          {c.address && <small>{c.address}</small>}
+                          {Number(c.outstandingDebt || 0) > 0 && <small style={{ color: "#b91c1c", fontWeight: 700 }}>Owes {money(Number(c.outstandingDebt), symbol)}</small>}
+                        </span>
+                        <ChevronRight />
+                      </button>
+                    ))}
+                  {data.customers.length === 0 && <div className="empty"><Users /><b>No customers saved yet</b><span>Add a customer above or save one while creating a receipt.</span></div>}
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {panel === "sales" && (
+          <section className="panel">
+            <div className="section-heading">
+              <div><p className="eyebrow">DAILY PERFORMANCE</p><h2>Today's sales</h2></div>
+              <span className="step-tag">{new Date().toLocaleDateString("en-GB")}</span>
+            </div>
+            <div className="sales-summary"><span>Today's recorded sales</span><strong>{formatTotals(todayTotals)}</strong><small>{todayReceipts.length} receipt(s) issued today</small></div>
+            <div className="customer-stats sales-period-stats">
+              <div><small>This week</small><b>{formatTotals(weekTotals)}</b><span>{weekReceipts.length} receipt(s)</span></div>
+              <div><small>This month</small><b>{formatTotals(monthTotals)}</b><span>{monthReceipts.length} receipt(s)</span></div>
+            </div>
+            <div className="record-list">
+              {todayReceipts.map((r, i) => (
+                <div className="record" key={`tr-${r.id || i}-${i}`}>
+                  <span className="avatar"><ReceiptText /></span>
+                  <span className="record-main">
+                    <b>{r.customerName || "Walk-in customer"}</b>
+                    <small>{r.number} · {new Date(r.date).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small>
+                    {r.syncStatus === "PENDING_SYNC" && <small style={{ color: "#92400e", fontWeight: 700 }}>PENDING SYNC</small>}
+                  </span>
+                  <strong>{money(r.total, r.currencySymbol || CUR.find(c => c[0] === r.currency)?.[1] || symbol)}</strong>
+                </div>
+              ))}
+              {todayReceipts.length === 0 && <div className="empty"><ChartNoAxesCombined /><b>No sales recorded today</b><span>Your saved receipts will appear here.</span></div>}
+            </div>
+          </section>
+        )}
+
+        {panel === "settings" && (
+          <section className="panel">
+            <div className="section-heading">
+              <div><p className="eyebrow">BUSINESS PROFILE</p><h2>Settings</h2></div>
+              <span className="step-tag">PREFERENCES</span>
+            </div>
+
+            {isReadOnly && (
+              <p className="hint">Read-Only mode: business settings cannot be changed until renewal.</p>
+            )}
+
+            <form className="settings-form" onSubmit={e => { e.preventDefault(); void saveSettings(e.currentTarget); }}>
+              <fieldset disabled={isReadOnly} style={{ border: "none", padding: 0, margin: 0 }}>
+                <label>Business name<input name="businessName" defaultValue={data.settings.businessName} required placeholder="Your registered or trading name" /></label>
+                <label>Business phone number<input name="businessPhone" defaultValue={data.settings.businessPhone} placeholder="Business contact number" inputMode="tel" /></label>
+                <label>Currency<select name="currency" defaultValue={data.settings.currency}>{CUR.map((c, i) => <option value={c[0]} key={`cur-${c[0]}-${i}`}>{c[2]} — {c[0]} ({c[1]})</option>)}</select></label>
+                <p className="hint">Currency changes apply to new receipts. Existing saved receipts retain their recorded currency.</p>
+                <label>Date format<select name="dateFormat" defaultValue={(data.settings as any).dateFormat || "DD/MM/YYYY"}><option value="DD/MM/YYYY">DD/MM/YYYY (Nigeria)</option><option value="MM/DD/YYYY">MM/DD/YYYY (US)</option></select></label>
+                <label>Bank name (optional)<input name="bankName" defaultValue={(data.settings as any).bankName || ""} placeholder="e.g. Zenith Bank" /></label>
+                <label>Account number (optional)<input name="accountNumber" defaultValue={(data.settings as any).accountNumber || ""} placeholder="0123456789" inputMode="numeric" /></label>
+                <label>Account name (optional)<input name="accountName" defaultValue={(data.settings as any).accountName || ""} placeholder="Business account name" /></label>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, flexDirection: "row" }}>
+                  <input type="checkbox" name="showBankDetails" defaultChecked={Boolean((data.settings as any).showBankDetails)} />
+                  Show bank details on receipts
+                </label>
+                <label>VAT percentage (optional)<input name="vatPercentage" type="number" step="0.01" min="0" max="100" defaultValue={(data.settings as any).vatPercentage || 0} placeholder="e.g. 7.5" /></label>
+                <label>Paper size<select name="paperSize" defaultValue={(data.settings as any).paperSize || "80mm"}><option value="58mm">58mm</option><option value="80mm">80mm</option><option value="A4">A4</option></select></label>
+                <label>Footer message (optional)<input name="footerMessage" defaultValue={(data.settings as any).footerMessage || ""} placeholder="e.g. Thank you for your patronage" /></label>
+                <label>Signature text (optional)<input name="signatureText" defaultValue={(data.settings as any).signatureText || ""} placeholder="e.g. Authorized signature" /></label>
+                <label>Business logo URL (optional)<input name="logoUrl" defaultValue={(data.settings as any).logoUrl || ""} placeholder="https://.../shop-logo.png" /></label>
+<label>Or upload logo image
+  <input
+    type="file"
+    accept="image/*"
+    onChange={e => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null;
+        if (input && typeof reader.result === "string") input.value = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }}
+  />
+</label>
+                <button className="primary-btn wide" type="submit" disabled={busy}><Save size={17} /> {busy ? "Saving…" : "Save settings"}</button>
+              </fieldset>
+            </form>
+
+            <section className="linko-subscription-card" aria-labelledby="linko-subscription-title">
+              <div className="linko-subscription-heading">
+                <div><p className="eyebrow">ACCOUNT & MEMBERSHIP</p><h3 id="linko-subscription-title">Subscription &amp; Payments</h3></div>
+                <span className={`linko-status-pill ${subStatus.toLowerCase()}`}>{subStatus.replace("_", " ")}</span>
+              </div>
+              <div className="linko-id-panel">
+                <span className="linko-id-label">LINKO ID</span>
+                <strong className="linko-id-value">{linkoShortId}</strong>
+                <small>Permanent short customer ID. Status: {subStatus}{subscription?.daysLeft ? ` · ${subscription.daysLeft} day(s) left` : ""}{subscription?.subscriptionEndDate ? ` · Ends ${subEnd}` : ""}</small>
+              </div>
+              <div className="linko-plan-grid">
+                <div><span>Trial entitlement</span><b>7 days free (once)</b></div>
+                <div><span>Renewal reminders</span><b>3 days before expiry</b></div>
+                <div><span>Grace period</span><b>3 days after expiry</b></div>
+              </div>
+              {subscription?.warning && <p className="linko-subscription-note" style={{ fontWeight: 600 }}>{subscription.warning}</p>}
+              <p className="linko-subscription-note">
+                Monthly plan: ₦{monthlyPrice.toLocaleString()} / month. Payments are verified by backend before activation.{" "}
+                {isReadOnly ? "Account is in Read-Only mode (view only)." : "Account write access is active."}
+              </p>
+              <div className="linko-payment-options">
+                <h4>Renewal payment options</h4>
+                <div className="linko-payment-option"><span className="payment-option-icon">↗</span><div><b>Secure online checkout</b><small>Card, transfer and USSD via Flutterwave</small></div><span className="linko-option-state">Connected</span></div>
+                <div className="linko-payment-option"><span className="payment-option-icon">₦</span><div><b>Bank transfer</b><small>Official LINKOCONCEPT LTD billing instructions</small></div><span className="linko-option-state">Verified</span></div>
+                <div className="linko-payment-option"><span className="payment-option-icon">✓</span><div><b>Payment history</b><small>{lastReference ? `Last ref: ${lastReference}` : "Transaction references recorded by backend"}</small></div><span className="linko-option-state">Synced</span></div>
+              </div>
+              <button className="primary-btn wide" type="button" onClick={() => void handleRenew()} disabled={checkoutBusy}>
+                {checkoutBusy ? "Opening secure checkout…" : `Renew subscription · ₦${monthlyPrice.toLocaleString()}`}
+              </button>
+            </section>
+
+            <aside className="linko-billing-notice" aria-labelledby="linko-billing-title">
+              <div className="linko-billing-icon" aria-hidden="true">ⓘ</div>
+              <div className="linko-billing-copy">
+                <b id="linko-billing-title">LINKO RECEIPT subscription &amp; renewals</b>
+                <p>Payments for your LINKO RECEIPT plan are separate from payments you collect from your customers. Use only official LINKOCONCEPT LTD billing instructions. Never send subscription money to a customer’s payment account.</p>
+                <small>Customer payments recorded in your receipt book remain your business transactions.</small>
+              </div>
+            </aside>
+
+            <div className="settings-language">
+              <b>Interface language</b>
+              <button className="language-toggle" onClick={toggleLanguage}>{language === "en" ? "English" : "Pidgin"} · Switch language</button>
+              <small>Changes apply immediately and remain saved on this device.</small>
+            </div>
+            <div className="security-note">
+      <span>🔒</span>
+      <div><b>Your business records matter.</b><small>Records are synced with the cloud backend when online and cached locally on this device for offline continuity.</small></div>
+    </div>
+
+    <div className="backup-controls" style={{ marginTop: 16 }}>
+      <h3>Data &amp; Support</h3>
+      <div style={{ display: "grid", gap: 10 }}>
+        <div style={{ fontSize: 13 }}>
+          <b>Notifications:</b>{" "}
+          <input
+            type="checkbox"
+            defaultChecked={(typeof window !== "undefined" && localStorage.getItem("linko-notifications") !== "0")}
+            onChange={e => { try { localStorage.setItem("linko-notifications", e.target.checked ? "1" : "0"); } catch {} }}
+          />{" "}
+          Enable renewal &amp; offline notifications
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button className="secondary-btn" type="button" onClick={() => void handleClearData()}>Clear local data</button>
+          <button className="secondary-btn" type="button" onClick={() => window.open("https://wa.me/?text=" + encodeURIComponent("Hello LINKOCONCEPT support, I need help with LINKO RECEIPT."), "_blank", "noopener,noreferrer")}>Help / WhatsApp us</button>
+        </div>
+        <div style={{ fontSize: 12, color: "#6b7280" }}>
+          <a href="/terms" style={{ marginRight: 12, textDecoration: "underline" }}>Terms</a>
+          <a href="/privacy" style={{ marginRight: 12, textDecoration: "underline" }}>Privacy</a>
+          <a href="/about" style={{ textDecoration: "underline" }}>About LINKO</a>
+        </div>
+        <div style={{ fontSize: 12, color: "#6b7280" }}>
+          LINKO RECEIPT v{appVersion} · © {new Date().getFullYear()} LINKOCONCEPT LTD
+        </div>
+        <button className="secondary-btn" type="button" style={{ color: "#991b1b", borderColor: "#fca5a5" }} onClick={() => void handleDeleteAccount()}>Delete account</button>
+      </div>
+    </div>
+  </section>
+)}
+
+        {panel === "book" && (
+          <section className="panel">
+            <div className="section-heading">
+              <div><p className="eyebrow">TRANSACTION ARCHIVE</p><h2>Receipt Book</h2></div>
+              <span className="step-tag">{data.receipts.length} TOTAL</span>
+            </div>
+            <div className="search-box"><Search size={17} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search receipt number or customer" /></div>
+            <div className="record-list">
+              {data.receipts
+                .filter(r => (r.number + " " + r.customerName).toLowerCase().includes(search.toLowerCase()))
+                .slice().reverse()
+                .map((raw, i) => {
+                  const r = normaliseReceipt(raw);
+                  const sym = r.currencySymbol || (r.currency === "NGN" ? "₦" : CUR.find(c => c[0] === r.currency)?.[1] || symbol);
+                  const isPending = r.syncStatus === "PENDING_SYNC";
+                  return (
+                    <div className="receipt-record" key={`bk-${r.id || i}-${i}`}>
+                      <div className="record">
+                        <span className="avatar"><ReceiptText /></span>
+                        <span className="record-main">
+                          <b>{r.customerName || "Walk-in customer"}</b>
+                          <small>{r.number} · {new Date(r.date).toLocaleDateString("en-GB")}</small>
+                          <span className={`payment-stamp ${(r.paymentStatus || "UNPAID").toLowerCase()}`}>{r.paymentStatus}</span>
+                          {isPending && (
+                            <span style={{ display: "inline-block", marginLeft: 8, padding: "2px 8px", borderRadius: 999, background: "#fef3c7", color: "#92400e", fontSize: 10, fontWeight: 800 }}>
+                              PENDING SYNC
+                            </span>
+                          )}
+                        </span>
+                        <strong>{money(r.total, sym)}</strong>
+                        {!isReadOnly && !isPending && <button className="icon-btn" onClick={() => void shareReceipt(r)} title="Share on WhatsApp"><MessageCircle /></button>}
+                      </div>
+                      <div className="receipt-record-footer">
+                        <span>Paid {money(r.amountPaid, sym)} · Balance {money(r.balance || 0, sym)}</span>
+                        {(r.balance || 0) > 0 && !isReadOnly && !isPending && (
+                          <button className="add-payment-btn" onClick={() => { setPaymentReceiptId(r.id); setPaymentAmount(""); }}>＋ Add payment</button>
+                        )}
+                      </div>
+                      {(r.payments || []).length > 0 && (
+                        <details className="payment-history">
+                          <summary className={`payment-history-toggle ${(r.paymentStatus || "UNPAID").toLowerCase()}`}>Payment history · {r.paymentStatus} ({r.payments?.length || 0})</summary>
+                          {r.payments?.map((p, pi) => (
+                            <div className="payment-history-row" key={`ph-${p.id || pi}-${pi}`}>
+                              <span><em className={`payment-kind ${paymentLabel(r.payments || [], pi, r.total).toLowerCase().replaceAll(" ", "-")}`}>{paymentLabel(r.payments || [], pi, r.total)}</em>{new Date(p.paidAt).toLocaleDateString("en-GB")} · {p.method}{p.note ? ` · ${p.note}` : ""}</span>
+                              <b>{money(p.amount, sym)}</b>
+                            </div>
+                          ))}
+                        </details>
+                      )}
+                    </div>
+                  );
+                })}
+              {data.receipts.length === 0 && <div className="empty"><BookOpen /><b>Your receipt book is empty</b><span>Receipts you save will be kept here.</span></div>}
+            </div>
+            <button className="secondary-btn wide" onClick={() => setPanel("home")}>Back to homepage</button>
+          </section>
+        )}
+
+        {selectedReceiptId && (
+          <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setSelectedReceiptId(null); }}>
+            <section className="modal-card transaction-detail-modal" role="dialog" aria-modal="true" aria-labelledby="transaction-detail-title">
+              <button className="modal-close" onClick={() => setSelectedReceiptId(null)} aria-label="Close"><X /></button>
+              {(() => {
+                const raw = data.receipts.find(x => x.id === selectedReceiptId);
+                if (!raw) return null;
+                const r = normaliseReceipt(raw);
+                const sym = r.currencySymbol || symbol;
+                const isPending = r.syncStatus === "PENDING_SYNC";
+                return (
+                  <>
+                    <p className="eyebrow transaction-print-eyebrow">OFFICIAL RECEIPT · TRANSACTION DETAILS</p>
+                    {isPending && (
+                      <div style={{ margin: "0 0 10px", padding: "6px 10px", borderRadius: 8, background: "#fef3c7", color: "#92400e", fontSize: 12, fontWeight: 700 }}>
+                        PENDING SYNC — will sync to cloud when online
+                      </div>
+                    )}
+                    <h2 className="transaction-business-name">{r.businessName}</h2>
+                    <p className="transaction-business-phone">{r.businessPhone}</p>
+                    <h2 id="transaction-detail-title">{r.number}</h2>
+                    <small className="transaction-date">{new Date(r.date).toLocaleString("en-GB")}</small>
+                    <div className="transaction-customer-print">
+                      <b>Customer details</b>
+                      <div className="transaction-customer-field"><span className="transaction-customer-label">Name</span><strong>{r.customerName || "Walk-in customer"}</strong></div>
+                      {r.customerPhone && <div className="transaction-customer-field"><span className="transaction-customer-label">Phone</span><strong>{r.customerPhone}</strong></div>}
+                    </div>
+                    {!isReadOnly && !isPending && (
+                      <div className="transaction-detail-actions">
+                        <button className="secondary-btn transaction-print-action" onClick={() => window.print()}><Printer size={16} /> Print this receipt</button>
+                        <button className="secondary-btn transaction-detail-whatsapp" onClick={() => void shareReceipt(r)}><MessageCircle size={16} /> Share receipt via WhatsApp</button>
+                      </div>
+                    )}
+                    <div className="transaction-items">
+                      {r.lines.map((line, li) => (
+                        <div className="transaction-line" key={`tl-${line.id || li}-${li}`}>
+                          <span className="transaction-description">{line.description}</span>
+                          <span className="transaction-qty">Qty: {line.quantity}</span>
+                          <span className="transaction-unit">Unit: {money(line.unitPrice, sym)}</span>
+                          <b className="transaction-line-total">Line total: {money(line.quantity * line.unitPrice, sym)}</b>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="transaction-totals">
+                      <div><span>Subtotal</span><b>{money(r.total - (Number((r as any).tax || 0)) + (r.discount || 0), sym)}</b></div>
+                      <div><span>Discount</span><b>{money(r.discount || 0, sym)}</b></div>
+                      {Number((r as any).tax || 0) > 0 && (
+                        <div><span>VAT</span><b>{money(Number((r as any).tax), sym)}</b></div>
+                      )}
+                      <div><span>Total</span><b>{money(r.total, sym)}</b></div>
+                      <div><span>Paid</span><b>{money(r.amountPaid, sym)}</b></div>
+                      <div><span>Outstanding</span><b>{money(r.balance || 0, sym)}</b></div>
+                      <div><span>Status</span><b className={`payment-stamp ${(r.paymentStatus || "UNPAID").toLowerCase()}`}>{r.paymentStatus}</b></div>
+                    </div>
+                    <h3>Payment history</h3>
+                    {(r.payments || []).length ? r.payments!.map((pay, pi) => (
+                      <div className="payment-history-row" key={`dp-${pay.id || pi}-${pi}`}>
+                        <span><em className={`payment-kind ${paymentLabel(r.payments || [], pi, r.total).toLowerCase().replaceAll(" ", "-")}`}>{paymentLabel(r.payments || [], pi, r.total)}</em>{new Date(pay.paidAt).toLocaleString("en-GB")} · {pay.method}{pay.note ? ` · ${pay.note}` : ""}</span>
+                        <b>{money(pay.amount, sym)}</b>
+                      </div>
+                    )) : <p className="empty-inline">No payments recorded yet.</p>}
+                    {(r.balance || 0) > 0 && !isReadOnly && !isPending && (
+                      <button className="primary-btn wide" onClick={() => { setSelectedReceiptId(null); setPaymentReceiptId(r.id); setPaymentAmount(""); }}>＋ Add payment</button>
+                    )}
+                  </>
+                );
+              })()}
+            </section>
+          </div>
+        )}
+
+        {paymentReceiptId && (
+          <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setPaymentReceiptId(null); }}>
+            <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="payment-modal-title">
+              <button className="modal-close" onClick={() => setPaymentReceiptId(null)} aria-label="Close"><X /></button>
+              <p className="eyebrow">RECEIVE CUSTOMER PAYMENT</p>
+              <h2 id="payment-modal-title">Add payment</h2>
+              {(() => {
+                const r = data.receipts.find(x => x.id === paymentReceiptId);
+                if (!r) return null;
+                const n = normaliseReceipt(r);
+                const sym = r.currencySymbol || data.settings.currencySymbol;
+                return (
+                  <>
+                    <div className="modal-balance"><span>Outstanding balance</span><b>{money(n.balance || 0, sym)}</b></div>
+                    <label>Amount received<input autoFocus type="number" min="0.01" max={n.balance} step="0.01" value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)} placeholder="Enter amount" /></label>
+                    <label>Payment method<select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value as PaymentMethod)}><option>Cash</option><option>Bank Transfer</option><option>Card</option><option>POS</option><option>Pay Later (Credit)</option></select></label>
+                    <label>Note <span className="optional-label">Optional</span><input value={paymentNote} onChange={e => setPaymentNote(e.target.value)} placeholder="e.g. Transfer reference" /></label>
+                    <div className="modal-actions">
+                      <button className="secondary-btn" onClick={() => setPaymentReceiptId(null)}>Cancel</button>
+                      <button className="primary-btn" onClick={() => void addPayment()} disabled={busy}><Save size={16} /> {busy ? "Saving…" : "Save payment"}</button>
+                    </div>
+                  </>
+                );
+              })()}
+            </section>
+          </div>
+        )}
+
+        {showLanguageSetup && (
+          <div className="modal-backdrop language-setup-backdrop">
+            <section className="modal-card language-setup" role="dialog" aria-modal="true" aria-labelledby="language-setup-title">
+              <p className="eyebrow">WELCOME TO LINKO RECEIPT</p>
+              <h2 id="language-setup-title">Choose your interface language</h2>
+              <p>Select the language you want to use. You can change it anytime.</p>
+              <div className="language-choice">
+                <button className="primary-btn" onClick={() => { setLanguage("en"); setShowLanguageSetup(false); try { localStorage.setItem("linko-receipt-language", "en"); } catch {} }}>English</button>
+                <button className="primary-btn" onClick={() => { setLanguage("pidgin"); setShowLanguageSetup(false); try { localStorage.setItem("linko-receipt-language", "pidgin"); } catch {} }}>Pidgin</button>
+              </div>
+            </section>
+          </div>
+        )}
+
+        <footer className="footer">
+          {panel === "home" ? (
+            <div className="home-advert-banner" style={{ background: "#14233d", color: "#f5e6c8", border: "1px solid #c5a059", borderRadius: 16, padding: "18px 20px", marginBottom: 14, textAlign: "center" }}>
+              <p style={{ margin: 0, fontWeight: 700, letterSpacing: 0.4 }}>LINKO RECEIPT — Built with intention.</p>
+              <p style={{ margin: "6px 0 0", fontSize: 13, opacity: 0.92 }}>Simple to use, powerful technology behind. Clear records. Better business.</p>
+            </div>
+          ) : !isReadOnly ? (
+            <div className="footer-actions">
+              <button onClick={() => window.print()}><Printer /> Print page</button>
+              <button className="home-whatsapp-btn" onClick={() => window.open("https://wa.me/?text=" + encodeURIComponent("Discover LINKO - RECEIPT. Made in Nigeria but Trusted Globally."), "_blank", "noopener,noreferrer")}><MessageCircle /> WhatsApp</button>
+            </div>
+          ) : null}
+          <p><b>LINKO - RECEIPT</b> · Made in Nigeria but Trusted Globally</p>
+          <small>© {new Date().getFullYear()} LINKOCONCEPT LTD. All rights reserved.</small>
+        </footer>
+      </main>
+    </LanguageText>
+  );
+}
