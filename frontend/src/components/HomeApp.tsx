@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import LanguageText from "./LanguageText";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import {
   ReceiptText, Users, ChartNoAxesCombined, Settings, BookOpen,
   Printer, MessageCircle, Plus, Search, Save, X, ChevronRight, Store
@@ -70,6 +70,8 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
   const [lastReference, setLastReference] = useState("");
   const [busy, setBusy] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
+  const [logoPreview, setLogoPreview] = useState<string>("");
+  const logoFileRef = useRef<HTMLInputElement | null>(null);
 
   const subStatus = subscription?.status || "LOADING";
   const isReadOnly = Boolean(subscription?.readOnly);
@@ -100,6 +102,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
       if (remote) {
         const merged = mergePending(remote);
         setData(merged);
+        setLogoPreview(String((merged.settings as any).logoUrl || ""));
         (writeData as any)(merged, userId, true);
       }
       if (subRes) {
@@ -112,7 +115,9 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
 
   useEffect(() => {
     let active = true;
-    setData(readData(userId));
+    const local = readData(userId);
+    setData(local);
+    setLogoPreview(String((local.settings as any).logoUrl || ""));
     setReady(true);
     void requestPersistentStorage();
     setPendingCount(getPendingQueueCount());
@@ -133,6 +138,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
         if (remote) {
           const merged = mergePending(remote);
           setData(merged);
+          setLogoPreview(String((merged.settings as any).logoUrl || ""));
           (writeData as any)(merged, userId, true);
         }
         if (subRes) {
@@ -146,7 +152,6 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
     return () => { active = false; };
   }, [userId]);
 
-  // Auto-sync pending offline receipts: mount, focus, visibility, online, 20s interval
   useEffect(() => {
     const run = async () => {
       if (typeof navigator === "undefined" || !navigator.onLine) return;
@@ -283,7 +288,8 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
     const accountNumber = String(fd.get("accountNumber") || "").trim();
     const accountName = String(fd.get("accountName") || "").trim();
     const showBankDetails = fd.get("showBankDetails") === "on";
-    const vatPercentage = Number(fd.get("vatPercentage") || 0);
+    const vatSelect = String(fd.get("vatPercentage") || "0");
+    const vatPercentage = vatSelect === "custom" ? Number(fd.get("vatPercentageCustom") || 0) : Number(vatSelect);
     const paperSize = String(fd.get("paperSize") || "80mm");
     const footerMessage = String(fd.get("footerMessage") || "").trim();
     const signatureText = String(fd.get("signatureText") || "").trim();
@@ -296,25 +302,27 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
         phone: businessPhone || undefined,
         defaultCurrency: currency[0],
         dateFormat,
-        bankName: bankName || undefined,
-        accountNumber: accountNumber || undefined,
-        accountName: accountName || undefined,
+        bankName,
+        accountNumber,
+        accountName,
         showBankDetails,
         vatPercentage,
         paperSize,
-       footerMessage: footerMessage || undefined,
-  signatureText: signatureText || undefined,
-  logoUrl: logoUrl || undefined
-});
+        footerMessage,
+        signatureText,
+        logoUrl
+      });
       const next: AppData = {
         ...data,
         settings: {
           businessName, businessPhone, currency: currency[0], currencySymbol: currency[1], dateFormat,
-          bankName, accountNumber, accountName, showBankDetails, vatPercentage, paperSize, footerMessage, signatureText, logoUrl
-} as any
+          bankName, accountNumber, accountName, showBankDetails, vatPercentage, paperSize,
+          footerMessage, signatureText, logoUrl
+        } as any
       };
       (writeData as any)(next, userId, true);
       setData(next);
+      setLogoPreview(logoUrl);
       setNotice("Business settings saved.");
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Settings could not be saved.");
@@ -377,35 +385,35 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
 
   const appVersion = "1.2.1";
 
-async function handleClearData() {
-  if (!window.confirm("Clear local cached data on this device? Pending offline receipts will be lost.")) return;
-  try {
-    Object.keys(localStorage).forEach(k => {
-      if (k.startsWith("linko-") && k !== "linko-receipt-language") localStorage.removeItem(k);
-    });
-  } catch {}
-  setNotice("Local cache cleared.");
-  setTimeout(() => window.location.reload(), 800);
-}
-
-async function handleDeleteAccount() {
-  if (!window.confirm("This will permanently delete your account and all business records. Continue?")) return;
-  try {
-    const token = (await import("@/lib/api")).getToken();
-    const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
-    const res = await fetch(`${API_URL}/api/auth/account`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` }
-    });
-    if (!res.ok) throw new Error("Delete failed");
-    clearSession();
-    window.location.replace("/login");
-  } catch (e: any) {
-    setNotice(e?.message || "Could not delete account. Contact support.");
+  async function handleClearData() {
+    if (!window.confirm("Clear local cached data on this device? Pending offline receipts will be lost.")) return;
+    try {
+      Object.keys(localStorage).forEach(k => {
+        if (k.startsWith("linko-") && k !== "linko-receipt-language") localStorage.removeItem(k);
+      });
+    } catch {}
+    setNotice("Local cache cleared.");
+    setTimeout(() => window.location.reload(), 800);
   }
-}
 
-const subEnd = subscription?.subscriptionEndDate ? new Date(subscription.subscriptionEndDate).toLocaleDateString("en-GB") : "—";
+  async function handleDeleteAccount() {
+    if (!window.confirm("This will permanently delete your account and all business records. Continue?")) return;
+    try {
+      const token = (await import("@/lib/api")).getToken();
+      const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
+      const res = await fetch(`${API_URL}/api/auth/account`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error("Delete failed");
+      clearSession();
+      window.location.replace("/login");
+    } catch (e: any) {
+      setNotice(e?.message || "Could not delete account. Contact support.");
+    }
+  }
+
+  const subEnd = subscription?.subscriptionEndDate ? new Date(subscription.subscriptionEndDate).toLocaleDateString("en-GB") : "—";
   const linkoShortId = `LNK-${userId.replace(/-/g, "").slice(0, 8).toUpperCase()}`;
 
   return (
@@ -514,10 +522,7 @@ const subEnd = subscription?.subscriptionEndDate ? new Date(subscription.subscri
                   href={`/receipt?type=${encodeURIComponent(type)}&customer=${encodeURIComponent(customerName)}&phone=${encodeURIComponent(customerPhone)}&address=${encodeURIComponent(customerAddress)}`}
                   className="portfolio"
                   onClick={(e) => {
-                    if (isReadOnly) {
-                      e.preventDefault();
-                      setNotice("Read-Only mode: renew to create new receipts.");
-                    }
+                    if (isReadOnly) { e.preventDefault(); setNotice("Read-Only mode: renew to create new receipts."); }
                   }}
                 >
                   <span className="portfolio-icon">{type === "Services" ? "✦" : type === "Products" ? "▦" : "＋"}</span>
@@ -678,27 +683,106 @@ const subEnd = subscription?.subscriptionEndDate ? new Date(subscription.subscri
                   <input type="checkbox" name="showBankDetails" defaultChecked={Boolean((data.settings as any).showBankDetails)} />
                   Show bank details on receipts
                 </label>
-                <label>VAT percentage (optional)<input name="vatPercentage" type="number" step="0.01" min="0" max="100" defaultValue={(data.settings as any).vatPercentage || 0} placeholder="e.g. 7.5" /></label>
+                <label>VAT percentage
+                  <select
+                    name="vatPercentage"
+                    defaultValue={[0,5,7.5,10,15,20].includes(Number((data.settings as any).vatPercentage)) ? String(Number((data.settings as any).vatPercentage)) : "custom"}
+                  >
+                    <option value="0">0% (No VAT)</option>
+                    <option value="5">5%</option>
+                    <option value="7.5">7.5% (Nigeria standard)</option>
+                    <option value="10">10%</option>
+                    <option value="15">15%</option>
+                    <option value="20">20%</option>
+                    <option value="custom">Custom…</option>
+                  </select>
+                </label>
+                <label>Custom VAT % (use only if “Custom” selected)
+                  <input name="vatPercentageCustom" type="number" step="0.01" min="0" max="100" defaultValue={Number((data.settings as any).vatPercentage) || 0} placeholder="e.g. 2.39" />
+                </label>
                 <label>Paper size<select name="paperSize" defaultValue={(data.settings as any).paperSize || "80mm"}><option value="58mm">58mm</option><option value="80mm">80mm</option><option value="A4">A4</option></select></label>
-                <label>Footer message (optional)<input name="footerMessage" defaultValue={(data.settings as any).footerMessage || ""} placeholder="e.g. Thank you for your patronage" /></label>
+
+                <label>Footer message (optional)
+                  <input
+                    name="footerMessage"
+                    id="linko-footer-message"
+                    defaultValue={(data.settings as any).footerMessage || ""}
+                    placeholder="Leave empty for default: Thank you for your patronage."
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  style={{ marginBottom: 12 }}
+                  onClick={() => {
+                    const el = document.getElementById("linko-footer-message") as HTMLInputElement | null;
+                    if (el) el.value = "";
+                  }}
+                >
+                  Reset footer to default
+                </button>
+
                 <label>Signature text (optional)<input name="signatureText" defaultValue={(data.settings as any).signatureText || ""} placeholder="e.g. Authorized signature" /></label>
-                <label>Business logo URL (optional)<input name="logoUrl" defaultValue={(data.settings as any).logoUrl || ""} placeholder="https://.../shop-logo.png" /></label>
-<label>Or upload logo image
-  <input
-    type="file"
-    accept="image/*"
-    onChange={e => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null;
-        if (input && typeof reader.result === "string") input.value = reader.result;
-      };
-      reader.readAsDataURL(file);
-    }}
-  />
-</label>
+
+                <label>Business logo URL (optional)
+                  <input
+                    name="logoUrl"
+                    defaultValue={(data.settings as any).logoUrl || ""}
+                    placeholder="https://.../shop-logo.png"
+                    onChange={e => setLogoPreview(e.target.value)}
+                  />
+                </label>
+
+                <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "8px 0 12px" }}>
+                  {logoPreview ? (
+                    <img
+                      src={logoPreview}
+                      alt="Business logo preview"
+                      style={{ width: 64, height: 64, objectFit: "contain", border: "1px solid #e5e0d5", borderRadius: 10, background: "#fff" }}
+                      onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                    />
+                  ) : (
+                    <div style={{ width: 64, height: 64, borderRadius: "50%", border: "2px solid #c5a059", background: "#14233d", color: "#f5e6c8", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 24 }}>
+                      {(data.settings.businessName || "B").trim().charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button type="button" className="secondary-btn" onClick={() => logoFileRef.current?.click()}>
+                      Upload / Change logo
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      onClick={() => {
+                        const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null;
+                        if (input) input.value = "";
+                        setLogoPreview("");
+                      }}
+                    >
+                      Remove logo
+                    </button>
+                    <input
+                      ref={logoFileRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      style={{ display: "none" }}
+                      onChange={e => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          const dataUrl = String(reader.result || "");
+                          const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null;
+                          if (input) input.value = dataUrl;
+                          setLogoPreview(dataUrl);
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </div>
+                </div>
+                <p className="hint">Logo must be an image (PNG, JPG, WebP, SVG). Leave empty to show business initial in gold circle. PDF is not supported.</p>
+
                 <button className="primary-btn wide" type="submit" disabled={busy}><Save size={17} /> {busy ? "Saving…" : "Save settings"}</button>
               </fieldset>
             </form>
@@ -749,39 +833,39 @@ const subEnd = subscription?.subscriptionEndDate ? new Date(subscription.subscri
               <small>Changes apply immediately and remain saved on this device.</small>
             </div>
             <div className="security-note">
-      <span>🔒</span>
-      <div><b>Your business records matter.</b><small>Records are synced with the cloud backend when online and cached locally on this device for offline continuity.</small></div>
-    </div>
+              <span>🔒</span>
+              <div><b>Your business records matter.</b><small>Records are synced with the cloud backend when online and cached locally on this device for offline continuity.</small></div>
+            </div>
 
-    <div className="backup-controls" style={{ marginTop: 16 }}>
-      <h3>Data &amp; Support</h3>
-      <div style={{ display: "grid", gap: 10 }}>
-        <div style={{ fontSize: 13 }}>
-          <b>Notifications:</b>{" "}
-          <input
-            type="checkbox"
-            defaultChecked={(typeof window !== "undefined" && localStorage.getItem("linko-notifications") !== "0")}
-            onChange={e => { try { localStorage.setItem("linko-notifications", e.target.checked ? "1" : "0"); } catch {} }}
-          />{" "}
-          Enable renewal &amp; offline notifications
-        </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button className="secondary-btn" type="button" onClick={() => void handleClearData()}>Clear local data</button>
-          <button className="secondary-btn" type="button" onClick={() => window.open("https://wa.me/?text=" + encodeURIComponent("Hello LINKOCONCEPT support, I need help with LINKO RECEIPT."), "_blank", "noopener,noreferrer")}>Help / WhatsApp us</button>
-        </div>
-        <div style={{ fontSize: 12, color: "#6b7280" }}>
-          <a href="/terms" style={{ marginRight: 12, textDecoration: "underline" }}>Terms</a>
-          <a href="/privacy" style={{ marginRight: 12, textDecoration: "underline" }}>Privacy</a>
-          <a href="/about" style={{ textDecoration: "underline" }}>About LINKO</a>
-        </div>
-        <div style={{ fontSize: 12, color: "#6b7280" }}>
-          LINKO RECEIPT v{appVersion} · © {new Date().getFullYear()} LINKOCONCEPT LTD
-        </div>
-        <button className="secondary-btn" type="button" style={{ color: "#991b1b", borderColor: "#fca5a5" }} onClick={() => void handleDeleteAccount()}>Delete account</button>
-      </div>
-    </div>
-  </section>
-)}
+            <div className="backup-controls" style={{ marginTop: 16 }}>
+              <h3>Data &amp; Support</h3>
+              <div style={{ display: "grid", gap: 10 }}>
+                <div style={{ fontSize: 13 }}>
+                  <b>Notifications:</b>{" "}
+                  <input
+                    type="checkbox"
+                    defaultChecked={(typeof window !== "undefined" && localStorage.getItem("linko-notifications") !== "0")}
+                    onChange={e => { try { localStorage.setItem("linko-notifications", e.target.checked ? "1" : "0"); } catch {} }}
+                  />{" "}
+                  Enable renewal &amp; offline notifications
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button className="secondary-btn" type="button" onClick={() => void handleClearData()}>Clear local data</button>
+                  <button className="secondary-btn" type="button" onClick={() => window.open("https://wa.me/?text=" + encodeURIComponent("Hello LINKOCONCEPT support, I need help with LINKO RECEIPT."), "_blank", "noopener,noreferrer")}>Help / WhatsApp us</button>
+                </div>
+                <div style={{ fontSize: 12, color: "#6b7280" }}>
+                  <a href="/terms" style={{ marginRight: 12, textDecoration: "underline" }}>Terms</a>
+                  <a href="/privacy" style={{ marginRight: 12, textDecoration: "underline" }}>Privacy</a>
+                  <a href="/about" style={{ textDecoration: "underline" }}>About LINKO</a>
+                </div>
+                <div style={{ fontSize: 12, color: "#6b7280" }}>
+                  LINKO RECEIPT v{appVersion} · © {new Date().getFullYear()} LINKOCONCEPT LTD
+                </div>
+                <button className="secondary-btn" type="button" style={{ color: "#991b1b", borderColor: "#fca5a5" }} onClick={() => void handleDeleteAccount()}>Delete account</button>
+              </div>
+            </div>
+          </section>
+        )}
 
         {panel === "book" && (
           <section className="panel">
