@@ -1,11 +1,21 @@
-import { buildApp } from "./app";
-import { env } from "./config/env";
-async function main() {
-  const app = buildApp();
-  const shutdown = async (signal: string) => { app.log.info({ signal }, "Shutting down"); await app.close(); process.exit(0); };
-  process.once("SIGINT", () => void shutdown("SIGINT"));
-  process.once("SIGTERM", () => void shutdown("SIGTERM"));
-  try { await app.listen({ host: env.API_HOST, port: env.API_PORT }); }
-  catch (error) { app.log.error(error); process.exit(1); }
-}
-void main();
+﻿import 'dotenv/config';
+import app from './app.js';
+import { prisma } from './lib/prisma.js';
+
+const PORT = process.env.PORT || 3000;
+
+const server = app.listen(PORT, () => {
+  console.log('🚀 Linko Backend listening on port ' + PORT);
+});
+
+const shutdown = async () => {
+  console.log('Shutting down gracefully...');
+  server.close(async () => {
+    await prisma.$disconnect();
+    console.log('Database disconnected.');
+    process.exit(0);
+  });
+};
+
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

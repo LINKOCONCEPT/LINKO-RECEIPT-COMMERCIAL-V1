@@ -145,6 +145,11 @@ export const api = {
 
   getSubscriptionStatus: () => apiRequest('/api/subscription/status'),
 
+  verifySubscription: (reference: string) =>
+  apiRequest('/api/subscription/verify', { method: 'POST', body: JSON.stringify({ reference }) }),
+
+listMySubscriptionPayments: () => apiRequest('/api/subscription/payments'),
+
   initCheckout: () => apiRequest('/api/subscription/checkout', { method: 'POST' }),
 
   getPlatformStatus: () => apiRequest('/api/platform/status'),

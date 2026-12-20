@@ -1,20 +1,47 @@
-import Fastify from "fastify";
-import cors from "@fastify/cors";
-import helmet from "@fastify/helmet";
-import rateLimit from "@fastify/rate-limit";
-import { env } from "./config/env";
+﻿import 'dotenv/config';
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import authRoutes from './modules/auth.routes.js';
+import receiptRoutes from './modules/receipt/receipt.routes.js';
+import waitlistRoutes from './modules/waitlist/waitlist.routes.js';
+import customerRoutes from './modules/customer/customer.routes.js';
+import analyticsRoutes from './modules/analytics/analytics.routes.js';
+import settingsRoutes from './modules/settings/settings.routes.js';
+import subscriptionRoutes from './modules/subscription/subscription.routes.js';
+import platformRoutes from './modules/platform/platform.routes.js';
 
-export function buildApp() {
-  const app = Fastify({ logger: { level: env.LOG_LEVEL }, bodyLimit: 1_048_576, requestIdHeader: "x-request-id", genReqId: () => crypto.randomUUID() });
-  app.register(helmet, { global: true });
-  app.register(cors, { origin: env.CORS_ORIGIN, credentials: false, methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] });
-  app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
-  app.get("/api/v1/health", async () => ({ status: "ok", service: "linko-cms-api", version: "1.0.0", timestamp: new Date().toISOString() }));
-  app.setNotFoundHandler((request, reply) => reply.code(404).send({ error: { code: "NOT_FOUND", message: "The requested resource was not found.", requestId: request.id } }));
-  app.setErrorHandler((error, request, reply) => {
-    request.log.error({ err: error }, "Request failed");
-    const status = error.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500;
-    reply.code(status).send({ error: { code: status === 500 ? "INTERNAL_ERROR" : "REQUEST_ERROR", message: status === 500 ? "An unexpected error occurred." : error.message, requestId: request.id } });
+const app = express();
+
+app.use(helmet());
+app.use(cors({
+  origin: [
+    'http://localhost:3000',
+    'http://localhost:3001',
+    process.env.FRONTEND_URL || 'http://localhost:3001'
+  ],
+  credentials: true
+}));
+app.use(express.json({ limit: '10mb' }));
+
+app.get('/health', (req, res) => {
+  res.status(200).json({ status: 'ok', message: 'Linko Trailer Engine is Running' });
+});
+
+app.use('/api/auth', authRoutes);
+app.use('/api/receipts', receiptRoutes);
+app.use('/api/waitlist', waitlistRoutes);
+app.use('/api/customers', customerRoutes);
+app.use('/api/analytics', analyticsRoutes);
+app.use('/api/settings', settingsRoutes);
+app.use('/api/subscription', subscriptionRoutes);
+app.use('/api/platform', platformRoutes);
+
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  console.error(err.stack);
+  res.status(err.status || 500).json({
+    error: process.env.NODE_ENV === 'production' ? 'Internal Server Error' : err.message,
   });
-  return app;
-}
+});
+
+export default app;

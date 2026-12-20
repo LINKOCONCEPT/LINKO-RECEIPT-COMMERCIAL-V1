@@ -44,6 +44,10 @@ export async function loadBackendData(): Promise<AppData | null> {
     const settings: AppSettings = {
       businessName: b.name || 'Your Business Name',
       businessPhone: b.phone || '',
+      email: b.email || '',
+      address: b.address || '',
+      cacNumber: b.cacNumber || '',
+      businessCategory: b.businessCategory || '',
       currency: b.defaultCurrency || 'NGN',
       currencySymbol: symbol,
       dateFormat: b.dateFormat || 'DD/MM/YYYY',

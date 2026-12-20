@@ -53,7 +53,7 @@ export type ReceiptRecord = {
   payments?: PaymentRecord[];
   dueDate?: string;
   paymentMethod?: LegacyPaymentMethod;
-tax?: number;
+  tax?: number;
   syncStatus?: "PENDING_SYNC" | "SYNCED";
   idempotencyKey?: string;
   category?: string;
@@ -62,17 +62,21 @@ tax?: number;
 export type AppSettings = {
   businessName: string;
   businessPhone: string;
+  email?: string;
+  address?: string;
+  cacNumber?: string;
+  businessCategory?: string;
   currency: string;
   currencySymbol: string;
   dateFormat?: string;
   bankName?: string;
   accountNumber?: string;
   accountName?: string;
-showBankDetails?: boolean;
+  showBankDetails?: boolean;
   vatPercentage?: number;
   paperSize?: string;
   footerMessage?: string;
- signatureText?: string;
+  signatureText?: string;
   logoUrl?: string;
 };
 

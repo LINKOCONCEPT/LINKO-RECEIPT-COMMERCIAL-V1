@@ -20,6 +20,8 @@ import { api, clearSession } from "@/lib/api";
 import { syncPendingReceipts, getPendingQueueCount } from "@/lib/offline-queue";
 
 type Panel = "home" | "customers" | "sales" | "settings" | "book";
+type SettingsTab = "profile" | "branding" | "subscription" | "data";
+type PlanCode = "MONTHLY" | "SIX_MONTH" | "ONE_YEAR";
 
 const CUR: [string, string, string][] = [
   ["NGN","₦","Nigeria"],["USD","$","United States"],["GBP","£","United Kingdom"],
@@ -50,6 +52,7 @@ function paymentLabel(payments: { amount: number }[], index: number, receiptTota
 export default function HomeApp({ userId, userEmail }: { userId: string; userEmail: string }) {
   const [data, setData] = useState<AppData>(DEFAULT_DATA);
   const [panel, setPanel] = useState<Panel>("home");
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("profile");
   const [ready, setReady] = useState(false);
   const [search, setSearch] = useState("");
   const [customerName, setCustomerName] = useState("");
@@ -72,12 +75,13 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
   const [pendingCount, setPendingCount] = useState(0);
   const [logoPreview, setLogoPreview] = useState<string>("");
   const logoFileRef = useRef<HTMLInputElement | null>(null);
+  const [customersExpanded, setCustomersExpanded] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<PlanCode>("MONTHLY");
+  const [myPayments, setMyPayments] = useState<any[]>([]);
 
   const subStatus = subscription?.status || "LOADING";
   const isReadOnly = Boolean(subscription?.readOnly);
-  const blockIfReadOnly = (
-    msg = "Subscription expired. Account is in Read-Only mode. Renew to continue."
-  ) => {
+  const blockIfReadOnly = (msg = "Subscription expired. Account is in Read-Only mode. Renew to continue.") => {
     if (isReadOnly) { setNotice(msg); return true; }
     return false;
   };
@@ -95,9 +99,10 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
 
   const syncFromBackend = async () => {
     try {
-      const [remote, subRes] = await Promise.all([
+      const [remote, subRes, payRes] = await Promise.all([
         loadBackendData(),
-        api.getSubscriptionStatus().catch(() => null)
+        api.getSubscriptionStatus().catch(() => null),
+        api.listMySubscriptionPayments().catch(() => null)
       ]);
       if (remote) {
         const merged = mergePending(remote);
@@ -109,6 +114,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
         setSubscription(subRes.subscription || subRes);
         if (typeof subRes.monthlyPriceNgn === "number") setMonthlyPrice(subRes.monthlyPriceNgn);
       }
+      if (payRes?.payments) setMyPayments(payRes.payments);
       setPendingCount(getPendingQueueCount());
     } catch {}
   };
@@ -130,9 +136,10 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
 
     (async () => {
       try {
-        const [remote, subRes] = await Promise.all([
+        const [remote, subRes, payRes] = await Promise.all([
           loadBackendData(),
-          api.getSubscriptionStatus().catch(() => null)
+          api.getSubscriptionStatus().catch(() => null),
+          api.listMySubscriptionPayments().catch(() => null)
         ]);
         if (!active) return;
         if (remote) {
@@ -145,6 +152,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
           setSubscription(subRes.subscription || subRes);
           if (typeof subRes.monthlyPriceNgn === "number") setMonthlyPrice(subRes.monthlyPriceNgn);
         }
+        if (payRes?.payments) setMyPayments(payRes.payments);
         setPendingCount(getPendingQueueCount());
       } catch {}
     })();
@@ -249,6 +257,12 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
   const customerPaid = currencyTotals(customerReceipts.map(r => ({ ...r, total: r.amountPaid })));
   const customerOutstanding = currencyTotals(customerReceipts.map(r => ({ ...r, total: r.balance || 0 })));
 
+  // Customers pagination
+  const filteredCustomers = data.customers.filter(c =>
+  (c.name + " " + (c.phone || "") + " " + (c.address || "")).toLowerCase().includes(search.toLowerCase())
+);
+const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : filteredCustomers.slice(0, 10);
+
   async function saveCustomer() {
     if (blockIfReadOnly("Read-Only mode: renew to add customers.")) return;
     const nameErr = validateCustomerName(customerName);
@@ -284,6 +298,10 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
     const dateFormat = String(fd.get("dateFormat") || "DD/MM/YYYY");
     const businessName = String(fd.get("businessName") || "").trim() || "Your Business Name";
     const businessPhone = String(fd.get("businessPhone") || "").trim();
+    const email = String(fd.get("email") || "").trim();
+    const address = String(fd.get("address") || "").trim();
+    const cacNumber = String(fd.get("cacNumber") || "").trim();
+    const businessCategory = String(fd.get("businessCategory") || "").trim();
     const bankName = String(fd.get("bankName") || "").trim();
     const accountNumber = String(fd.get("accountNumber") || "").trim();
     const accountName = String(fd.get("accountName") || "").trim();
@@ -300,6 +318,10 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
       await api.updateSettings({
         name: businessName,
         phone: businessPhone || undefined,
+        email: email || undefined,
+        address: address || undefined,
+        cacNumber: cacNumber || undefined,
+        businessCategory: businessCategory || undefined,
         defaultCurrency: currency[0],
         dateFormat,
         bankName,
@@ -315,7 +337,8 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
       const next: AppData = {
         ...data,
         settings: {
-          businessName, businessPhone, currency: currency[0], currencySymbol: currency[1], dateFormat,
+          businessName, businessPhone, email, address, cacNumber, businessCategory,
+          currency: currency[0], currencySymbol: currency[1], dateFormat,
           bankName, accountNumber, accountName, showBankDetails, vatPercentage, paperSize,
           footerMessage, signatureText, logoUrl
         } as any
@@ -360,6 +383,10 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
   }
 
   async function handleRenew() {
+    if (selectedPlan !== "MONTHLY") {
+      setNotice("Only 1-Month is available now. Other plans are coming soon.");
+      return;
+    }
     setCheckoutBusy(true); setNotice("");
     try {
       const res = await api.initCheckout();
@@ -384,6 +411,35 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
   }
 
   const appVersion = "1.2.1";
+
+  function backupStatus(): { days: number | null; last: string } {
+    try {
+      const last = localStorage.getItem("linko-last-backup-at");
+      if (!last) return { days: null, last: "Never" };
+      const days = Math.floor((Date.now() - new Date(last).getTime()) / (24 * 60 * 60 * 1000));
+      return { days, last: new Date(last).toLocaleDateString("en-GB") };
+    } catch { return { days: null, last: "Never" }; }
+  }
+
+  function exportBackup() {
+    try {
+      const payload = {
+        format: "LINKO_RECEIPT_LOCAL_BACKUP",
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        data
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `linko-receipt-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      try { localStorage.setItem("linko-last-backup-at", new Date().toISOString()); } catch {}
+      setNotice("Backup exported. Store the file somewhere safe.");
+    } catch { setNotice("Backup export failed. Please try again."); }
+  }
 
   async function handleClearData() {
     if (!window.confirm("Clear local cached data on this device? Pending offline receipts will be lost.")) return;
@@ -413,8 +469,21 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
     }
   }
 
+  function openSubscriptionWhatsApp() {
+    const msg = "Hello LINKOCONCEPT LTD support, I need help with my LINKO RECEIPT subscription (₦1,670/month). Please assist.";
+    window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank", "noopener,noreferrer");
+  }
+
   const subEnd = subscription?.subscriptionEndDate ? new Date(subscription.subscriptionEndDate).toLocaleDateString("en-GB") : "—";
   const linkoShortId = `LNK-${userId.replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+  const backup = backupStatus();
+
+  const settingsTabs: [SettingsTab, string][] = [
+    ["profile", "Business Profile"],
+    ["branding", "Receipt & Branding"],
+    ["subscription", "Subscription"],
+    ["data", "Data & Support"]
+  ];
 
   return (
     <LanguageText lang={language}>
@@ -471,6 +540,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
 
         {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Dismiss"><X size={16} /></button></div>}
 
+        {/* HOME PANEL */}
         {panel === "home" && (
           <section className="panel">
             <div className="section-heading">
@@ -486,7 +556,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                     setCustomerPhone(c?.phone || ""); setCustomerAddress(c?.address || "");
                   }} placeholder="Enter customer name" />
                 <datalist id="home-customer-suggestions">
-                  {data.customers.map((c, i) => <option key={`hc-${c.id || i}-${i}`} value={c.name}>{c.phone}</option>)}
+                  {data.customers.slice(0, 20).map((c, i) => <option key={`hc-${c.id || i}-${i}`} value={c.name}>{c.phone}</option>)}
                 </datalist>
               </label>
               <label>Customer phone<input value={customerPhone} maxLength={20} autoComplete="tel" onChange={e => setCustomerPhone(cleanCustomerPhone(e.target.value))} placeholder="080… or +234… / +44…" inputMode="tel" /></label>
@@ -541,6 +611,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
           </section>
         )}
 
+        {/* CUSTOMERS PANEL */}
         {panel === "customers" && (
           <section className="panel">
             {selectedCustomer ? (
@@ -609,20 +680,27 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
 
                 <div className="search-box"><Search size={17} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search customers" /></div>
                 <div className="record-list">
-                  {data.customers
-                    .filter(c => (c.name + " " + (c.phone || "") + " " + (c.address || "")).toLowerCase().includes(search.toLowerCase()))
-                    .map((c: any, i) => (
-                      <button className="record customer-row" key={`cr-${c.id || i}-${i}`} onClick={() => setSelectedCustomerId(c.id)}>
-                        <span className="avatar">{c.name.slice(0, 1).toUpperCase()}</span>
-                        <span className="record-main">
-                          <b>{c.name}</b>
-                          <small>{c.phone || "No phone number"}</small>
-                          {c.address && <small>{c.address}</small>}
-                          {Number(c.outstandingDebt || 0) > 0 && <small style={{ color: "#b91c1c", fontWeight: 700 }}>Owes {money(Number(c.outstandingDebt), symbol)}</small>}
-                        </span>
-                        <ChevronRight />
-                      </button>
-                    ))}
+                  {displayedCustomers.map((c: any, i: number) => (
+                    <button className="record customer-row" key={`cr-${c.id || i}-${i}`} onClick={() => setSelectedCustomerId(c.id)}>
+                      <span className="avatar">{c.name.slice(0, 1).toUpperCase()}</span>
+                      <span className="record-main">
+                        <b>{c.name}</b>
+                        <small>{c.phone || "No phone number"}</small>
+                        {c.address && <small>{c.address}</small>}
+                        {Number(c.outstandingDebt || 0) > 0 && <small style={{ color: "#b91c1c", fontWeight: 700 }}>Owes {money(Number(c.outstandingDebt), symbol)}</small>}
+                      </span>
+                      <ChevronRight />
+                    </button>
+                  ))}
+                  {filteredCustomers.length > 10 && (
+                    <button
+                      className="secondary-btn wide"
+                      onClick={() => setCustomersExpanded(v => !v)}
+                      style={{ marginTop: 8 }}
+                    >
+                      {customersExpanded ? "Show less" : `Show more (${filteredCustomers.length - 10} more)`}
+                    </button>
+                  )}
                   {data.customers.length === 0 && <div className="empty"><Users /><b>No customers saved yet</b><span>Add a customer above or save one while creating a receipt.</span></div>}
                 </div>
               </>
@@ -630,6 +708,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
           </section>
         )}
 
+        {/* SALES PANEL */}
         {panel === "sales" && (
           <section className="panel">
             <div className="section-heading">
@@ -658,11 +737,31 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
           </section>
         )}
 
+        {/* SETTINGS PANEL — TABBED */}
         {panel === "settings" && (
           <section className="panel">
             <div className="section-heading">
               <div><p className="eyebrow">BUSINESS PROFILE</p><h2>Settings</h2></div>
               <span className="step-tag">PREFERENCES</span>
+            </div>
+
+            <div style={{ display: "flex", gap: 8, marginBottom: 16, overflowX: "auto", padding: "6px 0" }}>
+              {settingsTabs.map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setSettingsTab(key)}
+                  style={{
+                    padding: "8px 14px", borderRadius: 999,
+                    border: `1px solid ${settingsTab === key ? "#c5a059" : "transparent"}`,
+                    background: settingsTab === key ? "#14233d" : "transparent",
+                    color: settingsTab === key ? "#f5e6c8" : "#0f172a",
+                    fontSize: 13, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap"
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
 
             {isReadOnly && (
@@ -671,202 +770,289 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
 
             <form className="settings-form" onSubmit={e => { e.preventDefault(); void saveSettings(e.currentTarget); }}>
               <fieldset disabled={isReadOnly} style={{ border: "none", padding: 0, margin: 0 }}>
-                <label>Business name<input name="businessName" defaultValue={data.settings.businessName} required placeholder="Your registered or trading name" /></label>
-                <label>Business phone number<input name="businessPhone" defaultValue={data.settings.businessPhone} placeholder="Business contact number" inputMode="tel" /></label>
-                <label>Currency<select name="currency" defaultValue={data.settings.currency}>{CUR.map((c, i) => <option value={c[0]} key={`cur-${c[0]}-${i}`}>{c[2]} — {c[0]} ({c[1]})</option>)}</select></label>
-                <p className="hint">Currency changes apply to new receipts. Existing saved receipts retain their recorded currency.</p>
-                <label>Date format<select name="dateFormat" defaultValue={(data.settings as any).dateFormat || "DD/MM/YYYY"}><option value="DD/MM/YYYY">DD/MM/YYYY (Nigeria)</option><option value="MM/DD/YYYY">MM/DD/YYYY (US)</option></select></label>
-                <label>Bank name (optional)<input name="bankName" defaultValue={(data.settings as any).bankName || ""} placeholder="e.g. Zenith Bank" /></label>
-                <label>Account number (optional)<input name="accountNumber" defaultValue={(data.settings as any).accountNumber || ""} placeholder="0123456789" inputMode="numeric" /></label>
-                <label>Account name (optional)<input name="accountName" defaultValue={(data.settings as any).accountName || ""} placeholder="Business account name" /></label>
-                <label style={{ display: "flex", alignItems: "center", gap: 8, flexDirection: "row" }}>
-                  <input type="checkbox" name="showBankDetails" defaultChecked={Boolean((data.settings as any).showBankDetails)} />
-                  Show bank details on receipts
-                </label>
-                <label>VAT percentage
-                  <select
-                    name="vatPercentage"
-                    defaultValue={[0,5,7.5,10,15,20].includes(Number((data.settings as any).vatPercentage)) ? String(Number((data.settings as any).vatPercentage)) : "custom"}
-                  >
-                    <option value="0">0% (No VAT)</option>
-                    <option value="5">5%</option>
-                    <option value="7.5">7.5% (Nigeria standard)</option>
-                    <option value="10">10%</option>
-                    <option value="15">15%</option>
-                    <option value="20">20%</option>
-                    <option value="custom">Custom…</option>
-                  </select>
-                </label>
-                <label>Custom VAT % (use only if “Custom” selected)
-                  <input name="vatPercentageCustom" type="number" step="0.01" min="0" max="100" defaultValue={Number((data.settings as any).vatPercentage) || 0} placeholder="e.g. 2.39" />
-                </label>
-                <label>Paper size<select name="paperSize" defaultValue={(data.settings as any).paperSize || "80mm"}><option value="58mm">58mm</option><option value="80mm">80mm</option><option value="A4">A4</option></select></label>
 
-                <label>Footer message (optional)
-                  <input
-                    name="footerMessage"
-                    id="linko-footer-message"
-                    defaultValue={(data.settings as any).footerMessage || ""}
-                    placeholder="Leave empty for default: Thank you for your patronage."
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  style={{ marginBottom: 12 }}
-                  onClick={() => {
-                    const el = document.getElementById("linko-footer-message") as HTMLInputElement | null;
-                    if (el) el.value = "";
-                  }}
-                >
-                  Reset footer to default
-                </button>
-
-                <label>Signature text (optional)<input name="signatureText" defaultValue={(data.settings as any).signatureText || ""} placeholder="e.g. Authorized signature" /></label>
-
-                <label>Business logo URL (optional)
-                  <input
-                    name="logoUrl"
-                    defaultValue={(data.settings as any).logoUrl || ""}
-                    placeholder="https://.../shop-logo.png"
-                    onChange={e => setLogoPreview(e.target.value)}
-                  />
-                </label>
-
-                <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "8px 0 12px" }}>
-                  {logoPreview ? (
-                    <img
-                      src={logoPreview}
-                      alt="Business logo preview"
-                      style={{ width: 64, height: 64, objectFit: "contain", border: "1px solid #e5e0d5", borderRadius: 10, background: "#fff" }}
-                      onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                    />
-                  ) : (
-                    <div style={{ width: 64, height: 64, borderRadius: "50%", border: "2px solid #c5a059", background: "#14233d", color: "#f5e6c8", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 24 }}>
-                      {(data.settings.businessName || "B").trim().charAt(0).toUpperCase()}
-                    </div>
-                  )}
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button type="button" className="secondary-btn" onClick={() => logoFileRef.current?.click()}>
-                      Upload / Change logo
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary-btn"
-                      onClick={() => {
-                        const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null;
-                        if (input) input.value = "";
-                        setLogoPreview("");
-                      }}
-                    >
-                      Remove logo
-                    </button>
-                    <input
-                      ref={logoFileRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                      style={{ display: "none" }}
-                      onChange={e => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        const reader = new FileReader();
-                        reader.onload = () => {
-                          const dataUrl = String(reader.result || "");
-                          const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null;
-                          if (input) input.value = dataUrl;
-                          setLogoPreview(dataUrl);
-                        };
-                        reader.readAsDataURL(file);
-                      }}
-                    />
-                  </div>
+                {/* PROFILE TAB */}
+                <div style={{ display: settingsTab === "profile" ? "block" : "none" }}>
+                  <label>Business name<input name="businessName" defaultValue={data.settings.businessName} required placeholder="Your registered or trading name" /></label>
+                  <label>Business phone number<input name="businessPhone" defaultValue={data.settings.businessPhone} placeholder="Business contact number" inputMode="tel" /></label>
+                  <label>Business email (optional)<input name="email" type="email" defaultValue={(data.settings as any).email || ""} placeholder="business@example.com" /></label>
+                  <label>Business address (optional)<input name="address" defaultValue={(data.settings as any).address || ""} placeholder="Street, city, state" /></label>
+                  <label>RC Number / CAC (optional)<input name="cacNumber" defaultValue={(data.settings as any).cacNumber || ""} placeholder="e.g. RC 10040021" /></label>
+                  <label>Business category (optional)
+                    <select name="businessCategory" defaultValue={(data.settings as any).businessCategory || ""}>
+                      <option value="">Select category…</option>
+                      <option value="Retail">Retail</option>
+                      <option value="Wholesale">Wholesale</option>
+                      <option value="Food & Restaurant">Food &amp; Restaurant</option>
+                      <option value="Services">Services</option>
+                      <option value="Fashion">Fashion</option>
+                      <option value="Electronics">Electronics</option>
+                      <option value="Pharmacy / Health">Pharmacy / Health</option>
+                      <option value="Logistics">Logistics</option>
+                      <option value="Construction">Construction</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </label>
+                  <label>Currency<select name="currency" defaultValue={data.settings.currency}>{CUR.map((c, i) => <option value={c[0]} key={`cur-${c[0]}-${i}`}>{c[2]} — {c[0]} ({c[1]})</option>)}</select></label>
+                  <p className="hint">Currency changes apply to new receipts. Existing saved receipts retain their recorded currency.</p>
+                  <label>Date format<select name="dateFormat" defaultValue={(data.settings as any).dateFormat || "DD/MM/YYYY"}><option value="DD/MM/YYYY">DD/MM/YYYY (Nigeria)</option><option value="MM/DD/YYYY">MM/DD/YYYY (US)</option></select></label>
+                  <button className="primary-btn wide" type="submit" disabled={busy}><Save size={17} /> {busy ? "Saving…" : "Save profile"}</button>
                 </div>
-                <p className="hint">Logo must be an image (PNG, JPG, WebP, SVG). Leave empty to show business initial in gold circle. PDF is not supported.</p>
 
-                <button className="primary-btn wide" type="submit" disabled={busy}><Save size={17} /> {busy ? "Saving…" : "Save settings"}</button>
+                {/* BRANDING TAB */}
+                <div style={{ display: settingsTab === "branding" ? "block" : "none" }}>
+                  <label>Bank name (optional)<input name="bankName" defaultValue={(data.settings as any).bankName || ""} placeholder="e.g. Zenith Bank" /></label>
+                  <label>Account number (optional)<input name="accountNumber" defaultValue={(data.settings as any).accountNumber || ""} placeholder="0123456789" inputMode="numeric" /></label>
+                  <label>Account name (optional)<input name="accountName" defaultValue={(data.settings as any).accountName || ""} placeholder="Business account name" /></label>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, flexDirection: "row" }}>
+                    <input type="checkbox" name="showBankDetails" defaultChecked={Boolean((data.settings as any).showBankDetails)} />
+                    Show bank details on receipts
+                  </label>
+                  <label>VAT percentage
+                    <select
+                      name="vatPercentage"
+                      defaultValue={[0,5,7.5,10,15,20].includes(Number((data.settings as any).vatPercentage)) ? String(Number((data.settings as any).vatPercentage)) : "custom"}
+                    >
+
+                      <option value="0">0% (No VAT)</option>
+                      <option value="5">5%</option>
+                      <option value="7.5">7.5% (Nigeria standard)</option>
+                      <option value="10">10%</option>
+                      <option value="15">15%</option>
+                      <option value="20">20%</option>
+                      <option value="custom">Custom…</option>
+                    </select>
+                  </label>
+                  <label>Custom VAT % (use only if “Custom” selected)
+                    <input name="vatPercentageCustom" type="number" step="0.01" min="0" max="100" defaultValue={Number((data.settings as any).vatPercentage) || 0} placeholder="e.g. 2.39" />
+                  </label>
+                  <label>Paper size<select name="paperSize" defaultValue={(data.settings as any).paperSize || "80mm"}><option value="58mm">58mm</option><option value="80mm">80mm</option><option value="A4">A4</option></select></label>
+                  <label>Footer message (optional)
+                    <input
+                      name="footerMessage"
+                      id="linko-footer-message"
+                      defaultValue={(data.settings as any).footerMessage || ""}
+                      placeholder="Leave empty for default: Thank you for your patronage."
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    style={{ marginBottom: 12 }}
+                    onClick={() => {
+                      const el = document.getElementById("linko-footer-message") as HTMLInputElement | null;
+                      if (el) el.value = "";
+                    }}
+                  >
+                    Reset footer to default
+                  </button>
+                  <label>Signature text (optional)<input name="signatureText" defaultValue={(data.settings as any).signatureText || ""} placeholder="e.g. Authorized signature" /></label>
+                  <label>Business logo URL (optional)
+                    <input
+                      name="logoUrl"
+                      defaultValue={(data.settings as any).logoUrl || ""}
+                      placeholder="https://.../shop-logo.png"
+                      onChange={e => setLogoPreview(e.target.value)}
+                    />
+                  </label>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "8px 0 12px" }}>
+                    {logoPreview ? (
+                      <img
+                        src={logoPreview}
+                        alt="Business logo preview"
+                        style={{ width: 64, height: 64, objectFit: "contain", border: "1px solid #e5e0d5", borderRadius: 10, background: "#fff" }}
+                        onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                      />
+                    ) : (
+                      <div style={{ width: 64, height: 64, borderRadius: "50%", border: "2px solid #c5a059", background: "#14233d", color: "#f5e6c8", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 24 }}>
+                        {(data.settings.businessName || "B").trim().charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button type="button" className="secondary-btn" onClick={() => logoFileRef.current?.click()}>Upload / Change logo</button>
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        onClick={() => {
+                          const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null;
+                          if (input) input.value = "";
+                          setLogoPreview("");
+                        }}
+                      >
+                        Remove logo
+                      </button>
+                      <input
+                        ref={logoFileRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                        style={{ display: "none" }}
+                        onChange={e => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            const dataUrl = String(reader.result || "");
+                            const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null;
+                            if (input) input.value = dataUrl;
+                            setLogoPreview(dataUrl);
+                          };
+                          reader.readAsDataURL(file);
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <p className="hint">Logo must be an image (PNG, JPG, WebP, SVG). Leave empty to show business initial in gold circle. PDF not supported.</p>
+                  <button className="primary-btn wide" type="submit" disabled={busy}><Save size={17} /> {busy ? "Saving…" : "Save branding"}</button>
+                </div>
+
               </fieldset>
             </form>
 
-            <section className="linko-subscription-card" aria-labelledby="linko-subscription-title">
-              <div className="linko-subscription-heading">
-                <div><p className="eyebrow">ACCOUNT & MEMBERSHIP</p><h3 id="linko-subscription-title">Subscription &amp; Payments</h3></div>
-                <span className={`linko-status-pill ${subStatus.toLowerCase()}`}>{subStatus.replace("_", " ")}</span>
-              </div>
-              <div className="linko-id-panel">
-                <span className="linko-id-label">LINKO ID</span>
-                <strong className="linko-id-value">{linkoShortId}</strong>
-                <small>Permanent short customer ID. Status: {subStatus}{subscription?.daysLeft ? ` · ${subscription.daysLeft} day(s) left` : ""}{subscription?.subscriptionEndDate ? ` · Ends ${subEnd}` : ""}</small>
-              </div>
-              <div className="linko-plan-grid">
-                <div><span>Trial entitlement</span><b>7 days free (once)</b></div>
-                <div><span>Renewal reminders</span><b>3 days before expiry</b></div>
-                <div><span>Grace period</span><b>3 days after expiry</b></div>
-              </div>
-              {subscription?.warning && <p className="linko-subscription-note" style={{ fontWeight: 600 }}>{subscription.warning}</p>}
-              <p className="linko-subscription-note">
-                Monthly plan: ₦{monthlyPrice.toLocaleString()} / month. Payments are verified by backend before activation.{" "}
-                {isReadOnly ? "Account is in Read-Only mode (view only)." : "Account write access is active."}
-              </p>
-              <div className="linko-payment-options">
-                <h4>Renewal payment options</h4>
-                <div className="linko-payment-option"><span className="payment-option-icon">↗</span><div><b>Secure online checkout</b><small>Card, transfer and USSD via Flutterwave</small></div><span className="linko-option-state">Connected</span></div>
-                <div className="linko-payment-option"><span className="payment-option-icon">₦</span><div><b>Bank transfer</b><small>Official LINKOCONCEPT LTD billing instructions</small></div><span className="linko-option-state">Verified</span></div>
-                <div className="linko-payment-option"><span className="payment-option-icon">✓</span><div><b>Payment history</b><small>{lastReference ? `Last ref: ${lastReference}` : "Transaction references recorded by backend"}</small></div><span className="linko-option-state">Synced</span></div>
-              </div>
-              <button className="primary-btn wide" type="button" onClick={() => void handleRenew()} disabled={checkoutBusy}>
-                {checkoutBusy ? "Opening secure checkout…" : `Renew subscription · ₦${monthlyPrice.toLocaleString()}`}
-              </button>
-            </section>
+            {/* SUBSCRIPTION TAB */}
+            {settingsTab === "subscription" && (
+              <>
+                <section className="linko-subscription-card" aria-labelledby="linko-subscription-title">
+                  <div className="linko-subscription-heading">
+                    <div><p className="eyebrow">ACCOUNT & MEMBERSHIP</p><h3 id="linko-subscription-title">Subscription &amp; Payments</h3></div>
+                    <span className={`linko-status-pill ${subStatus.toLowerCase()}`}>{subStatus.replace("_", " ")}</span>
+                  </div>
+                  <div className="linko-id-panel">
+                    <span className="linko-id-label">LINKO ID</span>
+                    <strong className="linko-id-value">{linkoShortId}</strong>
+                    <small>Permanent short customer ID. Status: {subStatus}{subscription?.daysLeft ? ` · ${subscription.daysLeft} day(s) left` : ""}{subscription?.subscriptionEndDate ? ` · Ends ${subEnd}` : ""}</small>
+                  </div>
+                  <div className="linko-plan-grid">
+                    <div><span>Trial entitlement</span><b>7 days free (once)</b></div>
+                    <div><span>Renewal reminders</span><b>3 days before expiry</b></div>
+                    <div><span>Grace period</span><b>3 days after expiry</b></div>
+                  </div>
+                  {subscription?.warning && <p className="linko-subscription-note" style={{ fontWeight: 600 }}>{subscription.warning}</p>}
+                  <p className="linko-subscription-note">
+                    Payments are verified by Flutterwave before activation. {isReadOnly ? "Account is in Read-Only mode (view only)." : "Account write access is active."}
+                  </p>
 
-            <aside className="linko-billing-notice" aria-labelledby="linko-billing-title">
-              <div className="linko-billing-icon" aria-hidden="true">ⓘ</div>
-              <div className="linko-billing-copy">
-                <b id="linko-billing-title">LINKO RECEIPT subscription &amp; renewals</b>
-                <p>Payments for your LINKO RECEIPT plan are separate from payments you collect from your customers. Use only official LINKOCONCEPT LTD billing instructions. Never send subscription money to a customer’s payment account.</p>
-                <small>Customer payments recorded in your receipt book remain your business transactions.</small>
-              </div>
-            </aside>
+                  <div className="linko-payment-options">
+                    <h4>Choose renewal plan</h4>
+                    <label style={{ display: "block", marginBottom: 12 }}>
+                      Plan
+                      <select
+                        value={selectedPlan}
+                        onChange={e => setSelectedPlan(e.target.value as PlanCode)}
+                        style={{ display: "block", width: "100%", padding: "8px 10px", marginTop: 6, borderRadius: 8, border: "1px solid #c5a059", background: "#fff", color: "#0f172a" }}
+                      >
+                        <option value="MONTHLY">1-Month — ₦{monthlyPrice.toLocaleString()} (Available)</option>
+                        <option value="SIX_MONTH" disabled>6-Month — Coming soon</option>
+                        <option value="ONE_YEAR" disabled>1-Year — Coming soon</option>
+                      </select>
+                    </label>
+                    <div className="linko-payment-option"><span className="payment-option-icon">↗</span><div><b>Secure online checkout</b><small>Card, transfer and USSD via Flutterwave</small></div><span className="linko-option-state">Connected</span></div>
+                    <div className="linko-payment-option"><span className="payment-option-icon">✓</span><div><b>Payment history</b><small>{lastReference ? `Last ref: ${lastReference}` : "Transaction references recorded by backend"}</small></div><span className="linko-option-state">Synced</span></div>
+                  </div>
 
-            <div className="settings-language">
-              <b>Interface language</b>
-              <button className="language-toggle" onClick={toggleLanguage}>{language === "en" ? "English" : "Pidgin"} · Switch language</button>
-              <small>Changes apply immediately and remain saved on this device.</small>
-            </div>
-            <div className="security-note">
-              <span>🔒</span>
-              <div><b>Your business records matter.</b><small>Records are synced with the cloud backend when online and cached locally on this device for offline continuity.</small></div>
-            </div>
+                  <button className="primary-btn wide" type="button" onClick={() => void handleRenew()} disabled={checkoutBusy || selectedPlan !== "MONTHLY"}>
+                    {checkoutBusy ? "Opening secure checkout…" : `Renew subscription · ₦${monthlyPrice.toLocaleString()}`}
+                  </button>
 
-            <div className="backup-controls" style={{ marginTop: 16 }}>
-              <h3>Data &amp; Support</h3>
-              <div style={{ display: "grid", gap: 10 }}>
-                <div style={{ fontSize: 13 }}>
-                  <b>Notifications:</b>{" "}
-                  <input
-                    type="checkbox"
-                    defaultChecked={(typeof window !== "undefined" && localStorage.getItem("linko-notifications") !== "0")}
-                    onChange={e => { try { localStorage.setItem("linko-notifications", e.target.checked ? "1" : "0"); } catch {} }}
-                  />{" "}
-                  Enable renewal &amp; offline notifications
+                  <button
+                    type="button"
+                    className="secondary-btn wide"
+                    style={{ marginTop: 10 }}
+                    onClick={openSubscriptionWhatsApp}
+                  >
+                    <MessageCircle size={16} /> WhatsApp support for subscription
+                  </button>
+                </section>
+
+                {myPayments.length > 0 && (
+                  <section style={{ marginTop: 16 }}>
+                    <div className="section-heading compact"><div><p className="eyebrow">PAYMENT HISTORY</p><h3>Recent subscription payments</h3></div></div>
+                    <div className="record-list">
+                      {myPayments.map((p: any) => (
+                        <div className="record" key={p.id}>
+                          <span className="avatar"><ReceiptText /></span>
+                          <span className="record-main">
+                            <b>₦{Number(p.amountNgn).toLocaleString()} · {p.plan}</b>
+                            <small>Ref: {p.reference}</small>
+                            <small style={{ fontWeight: 700, color: p.status === "SUCCESSFUL" ? "#14532d" : p.status === "FAILED" ? "#991b1b" : "#92400e" }}>
+                              {p.status}
+                            </small>
+                          </span>
+                          {p.status === "PENDING" && (
+                            <button
+                              className="secondary-btn"
+                              onClick={() => { window.location.href = `/settings/subscription?tx_ref=${encodeURIComponent(p.reference)}`; }}
+                            >
+                              Verify
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </>
+            )}
+
+            {/* DATA & SUPPORT TAB */}
+            {settingsTab === "data" && (
+              <>
+                <div className="backup-controls" style={{ marginTop: 16 }}>
+                  <h3>Data &amp; Support</h3>
+                  <div style={{ display: "grid", gap: 10 }}>
+                    <div style={{ fontSize: 13 }}>
+                      <b>Notifications:</b>{" "}
+                      <input
+                        type="checkbox"
+                        defaultChecked={(typeof window !== "undefined" && localStorage.getItem("linko-notifications") !== "0")}
+                        onChange={e => { try { localStorage.setItem("linko-notifications", e.target.checked ? "1" : "0"); } catch {} }}
+                      />{" "}
+                      Enable renewal &amp; offline notifications
+                    </div>
+
+                    <div style={{ fontSize: 13, padding: "8px 10px", borderRadius: 8, background: "#f8f6f0", border: "1px solid #e5e0d5" }}>
+                      <b>Last backup:</b> {backup.last}
+                      {backup.days !== null && backup.days >= 7 && (
+                        <div style={{ color: "#92400e", fontWeight: 700, marginTop: 4 }}>
+                          ⚠ Last backup was {backup.days} days ago — export a backup now.
+                        </div>
+                      )}
+                      <button className="secondary-btn" type="button" style={{ marginTop: 8 }} onClick={exportBackup}>
+                        <Save size={16} /> Export backup
+                      </button>
+                    </div>
+
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button className="secondary-btn" type="button" onClick={() => void handleClearData()}>Clear local data</button>
+                      <button className="secondary-btn" type="button" onClick={() => window.open("https://wa.me/?text=" + encodeURIComponent("Hello LINKOCONCEPT support, I need help with LINKO RECEIPT."), "_blank", "noopener,noreferrer")}>Help / WhatsApp us</button>
+                    </div>
+
+                    <div style={{ fontSize: 12, color: "#6b7280" }}>
+                      <a href="/terms" style={{ marginRight: 12, textDecoration: "underline" }}>Terms</a>
+                      <a href="/privacy" style={{ marginRight: 12, textDecoration: "underline" }}>Privacy</a>
+                      <a href="/about" style={{ textDecoration: "underline" }}>About LINKO</a>
+                    </div>
+                    <div style={{ fontSize: 12, color: "#6b7280" }}>
+                      LINKO RECEIPT v{appVersion} · © {new Date().getFullYear()} LINKOCONCEPT LTD
+                    </div>
+                    <button className="secondary-btn" type="button" style={{ color: "#991b1b", borderColor: "#fca5a5" }} onClick={() => void handleDeleteAccount()}>Delete account</button>
+                  </div>
                 </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button className="secondary-btn" type="button" onClick={() => void handleClearData()}>Clear local data</button>
-                  <button className="secondary-btn" type="button" onClick={() => window.open("https://wa.me/?text=" + encodeURIComponent("Hello LINKOCONCEPT support, I need help with LINKO RECEIPT."), "_blank", "noopener,noreferrer")}>Help / WhatsApp us</button>
+
+                <div className="settings-language" style={{ marginTop: 16 }}>
+                  <b>Interface language</b>
+                  <button className="language-toggle" onClick={toggleLanguage}>{language === "en" ? "English" : "Pidgin"} · Switch language</button>
+                  <small>Changes apply immediately and remain saved on this device.</small>
                 </div>
-                <div style={{ fontSize: 12, color: "#6b7280" }}>
-                  <a href="/terms" style={{ marginRight: 12, textDecoration: "underline" }}>Terms</a>
-                  <a href="/privacy" style={{ marginRight: 12, textDecoration: "underline" }}>Privacy</a>
-                  <a href="/about" style={{ textDecoration: "underline" }}>About LINKO</a>
+                <div className="security-note">
+                  <span>🔒</span>
+                  <div><b>Your business records matter.</b><small>Records are synced with the cloud backend when online and cached locally on this device for offline continuity.</small></div>
                 </div>
-                <div style={{ fontSize: 12, color: "#6b7280" }}>
-                  LINKO RECEIPT v{appVersion} · © {new Date().getFullYear()} LINKOCONCEPT LTD
-                </div>
-                <button className="secondary-btn" type="button" style={{ color: "#991b1b", borderColor: "#fca5a5" }} onClick={() => void handleDeleteAccount()}>Delete account</button>
-              </div>
-            </div>
+              </>
+            )}
           </section>
         )}
 
+        {/* RECEIPT BOOK PANEL */}
         {panel === "book" && (
           <section className="panel">
             <div className="section-heading">
@@ -925,6 +1111,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
           </section>
         )}
 
+        {/* RECEIPT DETAIL MODAL */}
         {selectedReceiptId && (
           <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setSelectedReceiptId(null); }}>
             <section className="modal-card transaction-detail-modal" role="dialog" aria-modal="true" aria-labelledby="transaction-detail-title">
@@ -996,6 +1183,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
           </div>
         )}
 
+        {/* ADD PAYMENT MODAL */}
         {paymentReceiptId && (
           <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setPaymentReceiptId(null); }}>
             <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="payment-modal-title">
@@ -1024,6 +1212,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
           </div>
         )}
 
+        {/* LANGUAGE SETUP */}
         {showLanguageSetup && (
           <div className="modal-backdrop language-setup-backdrop">
             <section className="modal-card language-setup" role="dialog" aria-modal="true" aria-labelledby="language-setup-title">
