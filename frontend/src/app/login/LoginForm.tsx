@@ -67,6 +67,7 @@ function detectDeviceType(): 'PHONE' | 'LAPTOP' {
 export default function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
+  const showDemo = params.get("demo") === "1";
 
   const [mode, setMode] = useState<Mode>(params.get('recovery') === 'sent' ? 'login' : 'login');
   const [lang, setLang] = useState<Lang>('en');
@@ -306,8 +307,8 @@ export default function LoginForm() {
               : t.recoveryBtn}
           </button>
 
-          {/* Demo Login for Testing (point 6) */}
-          {mode === 'login' && (
+         {/* Demo Login — team only (requires ?demo=1 in URL) */}
+          {mode === 'login' && showDemo && (
             <button
               type="button"
               onClick={demoLogin}
@@ -328,7 +329,7 @@ export default function LoginForm() {
             </button>
           )}
         </form>
-
+        
         <div className="auth-links">
           {mode === 'login' ? (
             <>
