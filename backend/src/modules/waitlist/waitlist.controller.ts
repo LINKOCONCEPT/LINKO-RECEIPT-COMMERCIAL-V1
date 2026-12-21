@@ -1,4 +1,4 @@
-import { Request, Response } from 'express';
+﻿import { Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 
@@ -30,7 +30,7 @@ export const joinWaitlist = async (req: Request, res: Response) => {
 
     res.status(201).json({ message: 'Successfully joined the waitlist!' });
   } catch (error: any) {
-    if (error instanceof z.ZodError) return res.status(400).json({ error: error.errors });
+    if (error instanceof z.ZodError) return res.status(400).json({ error: error.issues });
     res.status(500).json({ error: error.message });
   }
 };

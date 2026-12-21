@@ -53,7 +53,7 @@ export const createCustomer = async (req: Request, res: Response) => {
 
     res.status(201).json({ customer });
   } catch (error: any) {
-    if (error instanceof z.ZodError) return res.status(400).json({ error: error.errors });
+    if (error instanceof z.ZodError) return res.status(400).json({ error: error.issues });
     res.status(500).json({ error: error.message });
   }
 };

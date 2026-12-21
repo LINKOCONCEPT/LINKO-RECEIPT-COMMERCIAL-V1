@@ -89,7 +89,7 @@ export const register = async (req: Request, res: Response) => {
       trialEndsAt
     });
   } catch (error: any) {
-    if (error instanceof z.ZodError) return res.status(400).json({ error: error.errors });
+    if (error instanceof z.ZodError) return res.status(400).json({ error: error.issues });
     res.status(500).json({ error: error.message });
   }
 };
@@ -110,7 +110,8 @@ export const login = async (req: Request, res: Response) => {
       user: { id: user.id, email: user.email, role: user.role, businessId: user.businessId }
     });
   } catch (error: any) {
-    if (error instanceof z.ZodError) return res.status(400).json({ error: error.errors });
+    if (error instanceof z.ZodError) return res.status(400).json({ error: error.issues });
     res.status(500).json({ error: error.message });
   }
 };
+

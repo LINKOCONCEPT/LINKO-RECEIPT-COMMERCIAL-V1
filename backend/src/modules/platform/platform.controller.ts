@@ -75,7 +75,7 @@ export const updateConfig = async (req: Request, res: Response) => {
 
     res.status(200).json({ message: 'Platform config updated', config: updated });
   } catch (error: any) {
-    if (error instanceof z.ZodError) return res.status(400).json({ error: error.errors });
+    if (error instanceof z.ZodError) return res.status(400).json({ error: error.issues });
     res.status(error.status || 500).json({ error: error.message });
   }
 };
@@ -371,3 +371,4 @@ export const getExecutiveSettings = async (req: Request, res: Response) => {
     res.status(error.status || 500).json({ error: error.message });
   }
 };
+
