@@ -1,4 +1,4 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
+﻿const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
 
 export interface UserSession { id: string; email: string; role: string; businessId: string; }
 
@@ -69,7 +69,7 @@ async function apiRequest<T = any>(path: string, options: RequestInit = {}, wake
     await new Promise(r => setTimeout(r, 2500));
     return apiRequest<T>(path, options, wakeRetries - 1);
   }
-  const err: any = new Error('Network error — please check connection.');
+  const err: any = new Error('Network error â€” please check connection.');
   err.isNetworkError = true;
   throw err;
 }
@@ -77,7 +77,11 @@ async function apiRequest<T = any>(path: string, options: RequestInit = {}, wake
   const data = await res.json().catch(() => ({}));
 
   if (!res.ok) {
-    const message = String(data?.error || 'Request failed');
+    let message = 'Request failed';
+    const errVal = data?.error;
+    if (typeof errVal === 'string') message = errVal;
+    else if (Array.isArray(errVal)) message = errVal.map((e: any) => { const f = Array.isArray(e?.path) ? e.path.join('.') : ''; return f ? (f + ': ' + (e?.message || 'invalid')) : (e?.message || JSON.stringify(e)); }).join('; ');
+    else if (errVal && typeof errVal === 'object') message = (errVal as any).message || JSON.stringify(errVal);
 
     if (/can'?t reach database server|timed out fetching|econnrefused/i.test(message) && wakeRetries > 0) {
       await new Promise(r => setTimeout(r, 2500));
@@ -95,7 +99,7 @@ async function apiRequest<T = any>(path: string, options: RequestInit = {}, wake
     }
 
     if (/can'?t reach database server|timed out fetching|econnrefused/i.test(message)) {
-      throw new Error('Service is waking up — please try again.');
+      throw new Error('Service is waking up â€” please try again.');
     }
     // Hide Prisma/internal technical details from end users
 if (/prisma|Invalid `|Unknown argument|P\d{4}/i.test(message)) {

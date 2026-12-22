@@ -222,9 +222,10 @@ export default function LoginForm() {
           )}
         </div>
         <p style={{ marginTop: 14, fontSize: 11, color: '#6b7280', textAlign: 'center' }}>
-          {t.terms}{' '}<a href="/terms" style={{ color: '#0b1f3a', textDecoration: 'underline' }}>Terms</a>{' '}·{' '}<a href="/privacy" style={{ color: '#0b1f3a', textDecoration: 'underline' }}>Privacy</a>
+          {t.terms}{' '}<a href="/terms" style={{ color: '#0b1f3a', textDecoration: 'underline' }}>Terms of Service</a>{' '}·{' '}<a href="/privacy" style={{ color: '#0b1f3a', textDecoration: 'underline' }}>Privacy Policy</a>
         </p>
       </section>
     </main>
   );
 }
+

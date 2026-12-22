@@ -75,6 +75,7 @@ model Business {
   trialEndsAt           DateTime?
   gracePeriodEndsAt     DateTime?
   subscriptionPayments  SubscriptionPayment[]
+  businessCategory String?
 }
 
 model User {

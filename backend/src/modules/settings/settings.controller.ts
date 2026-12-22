@@ -8,6 +8,7 @@ const updateSettingsSchema = z.object({
   email: z.string().email().optional(),
   address: z.string().optional(),
   cacNumber: z.string().optional(),
+  businessCategory: z.string().optional(),
   logoUrl: z.string().optional(),
   defaultCurrency: z.string().optional(),
   dateFormat: z.string().optional(),
@@ -15,12 +16,11 @@ const updateSettingsSchema = z.object({
   accountNumber: z.string().optional(),
   accountName: z.string().optional(),
   showBankDetails: z.boolean().optional(),
-  receiptPrefix: z.string().optional(),
   vatPercentage: z.number().min(0).max(100).optional(),
   paperSize: z.enum(['58mm', '80mm', 'A4']).optional(),
   footerMessage: z.string().optional(),
   signatureText: z.string().optional(),
-  businessCategory: z.string().optional(),
+  receiptPrefix: z.string().optional()
 });
 
 export const getSettings = async (req: Request, res: Response) => {
@@ -38,12 +38,10 @@ export const updateSettings = async (req: Request, res: Response) => {
   try {
     const user = (req as any).user;
     const data = updateSettingsSchema.parse(req.body);
-
     const updated = await prisma.business.update({
       where: { id: user.businessId },
       data
     });
-
     await prisma.auditLog.create({
       data: {
         businessId: user.businessId,
@@ -53,7 +51,6 @@ export const updateSettings = async (req: Request, res: Response) => {
         entityId: user.businessId
       }
     });
-
     res.status(200).json({ message: 'Settings updated successfully', settings: updated });
   } catch (error: any) {
     if (error instanceof z.ZodError) return res.status(400).json({ error: error.issues });

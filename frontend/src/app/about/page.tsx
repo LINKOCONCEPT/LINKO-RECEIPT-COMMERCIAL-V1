@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import Link from "next/link";
 import { ArrowLeft, MessageCircle, Mail, Globe } from "lucide-react";
 
@@ -6,14 +6,14 @@ export default function AboutPage() {
   return (
     <main style={{ minHeight: "100vh", background: "#f8f6f0", padding: "24px 16px" }}>
       <div style={{ maxWidth: 780, margin: "0 auto", background: "#fff", borderRadius: 16, padding: 28, border: "1px solid #e5e0d5", boxShadow: "0 8px 24px rgba(11,31,58,0.06)" }}>
-        <Link href="/settings" style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "#0b1f3a", textDecoration: "none", marginBottom: 16, fontSize: 13, fontWeight: 600 }}>
-          <ArrowLeft size={16} /> Back to Settings
-        </Link>
+        <button type="button" onClick={() => { if (typeof window !== "undefined") { if (window.history.length > 1) window.history.back(); else window.location.href = "/?panel=settings&tab=data"; } }} style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "#0b1f3a", textDecoration: "none", marginBottom: 16, fontSize: 13, fontWeight: 600 }}>
+          <ArrowLeft size={16} /> Back
+        </button>
 
         <p style={{ margin: 0, fontSize: 12, letterSpacing: 1, color: "#c5a059", fontWeight: 700 }}>ABOUT LINKO RECEIPT</p>
         <h1 style={{ color: "#0b1f3a", margin: "8px 0 4px", fontSize: 28 }}>LINKO RECEIPT</h1>
         <p style={{ color: "#6b7280", fontSize: 13, margin: "0 0 4px" }}>
-          A product of LINKOCONCEPT LTD · RC: 10040021
+          A product of LINKOCONCEPT LTD Â· RC: 10040021
         </p>
         <p style={{ color: "#c5a059", fontSize: 14, fontWeight: 700, margin: "0 0 20px" }}>
           Powerful Technology. Simple Appearance.
@@ -42,7 +42,7 @@ export default function AboutPage() {
             <li>Business tools designed to support organised operations</li>
           </ul>
           <p style={{ color: "#6b7280", fontSize: 13, margin: 0 }}>
-            Available features depend on the user’s subscription and the version of the platform.
+            Available features depend on the userâ€™s subscription and the version of the platform.
           </p>
         </section>
 
@@ -88,12 +88,13 @@ export default function AboutPage() {
 
         <hr style={{ border: "none", borderTop: "1px solid #e5e0d5", margin: "24px 0 16px" }} />
         <p style={{ color: "#0b1f3a", fontSize: 13, fontWeight: 700, textAlign: "center", margin: "0 0 4px" }}>
-          LINKO RECEIPT — Built to last.
+          LINKO RECEIPT â€” Built to last.
         </p>
         <p style={{ color: "#6b7280", fontSize: 12, textAlign: "center", margin: 0 }}>
-          LINKOCONCEPT LTD — Built with intention, structured with discipline, and designed to last.
+          LINKOCONCEPT LTD â€” Built with intention, structured with discipline, and designed to last.
         </p>
       </div>
     </main>
   );
 }
+
