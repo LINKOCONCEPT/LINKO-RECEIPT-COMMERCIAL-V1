@@ -97,7 +97,11 @@ async function apiRequest<T = any>(path: string, options: RequestInit = {}, wake
     if (/can'?t reach database server|timed out fetching|econnrefused/i.test(message)) {
       throw new Error('Service is waking up — please try again.');
     }
-    throw new Error(message);
+    // Hide Prisma/internal technical details from end users
+if (/prisma|Invalid `|Unknown argument|P\d{4}/i.test(message)) {
+  throw new Error('Something went wrong. Please try again or contact support.');
+}
+throw new Error(message);
   }
 
   return data;

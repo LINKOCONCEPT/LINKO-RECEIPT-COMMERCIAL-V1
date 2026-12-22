@@ -21,36 +21,22 @@ export const register = async (req: Request, res: Response) => {
   try {
     const data = registerSchema.parse(req.body);
     const config = await getOrCreatePlatformConfig();
-
     if (!config.isRegistrationOpen) {
-      return res.status(403).json({
-        error: 'Registration is currently closed. Please join the waitlist.',
-        waitlistAvailable: true
-      });
+      return res.status(403).json({ error: 'Registration is currently closed. Please join the waitlist.', waitlistAvailable: true });
     }
-
     const existingUser = await prisma.user.findUnique({ where: { email: data.email } });
     if (existingUser) return res.status(400).json({ error: 'Email already exists' });
-
     const normalizedPhone = data.phone.replace(/[\s-]/g, '');
-
-    const existingPhoneBusiness = await prisma.business.findFirst({
-      where: { phone: normalizedPhone }
-    });
+    const existingPhoneBusiness = await prisma.business.findFirst({ where: { phone: normalizedPhone } });
     if (existingPhoneBusiness) {
       return res.status(400).json({ error: 'This phone number has already used a free trial or is registered. No second free trial allowed.' });
     }
-
-    const existingName = await prisma.business.findFirst({
-      where: { name: { equals: data.businessName, mode: 'insensitive' } }
-    });
+    const existingName = await prisma.business.findFirst({ where: { name: { equals: data.businessName, mode: 'insensitive' } } });
     if (existingName) {
       return res.status(400).json({ error: 'A business with this name already exists. Please sign in or contact support.' });
     }
-
     const passwordHash = await hashPassword(data.password);
     const trialEndsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-
     const business = await prisma.business.create({
       data: {
         name: data.businessName,
@@ -69,9 +55,7 @@ export const register = async (req: Request, res: Response) => {
       },
       include: { users: true }
     });
-
     const user = business.users[0];
-
     await prisma.auditLog.create({
       data: {
         businessId: business.id,
@@ -81,13 +65,7 @@ export const register = async (req: Request, res: Response) => {
         entityId: business.id
       }
     });
-
-    res.status(201).json({
-      message: 'Account created successfully. 7-day free trial started.',
-      userId: user.id,
-      businessId: business.id,
-      trialEndsAt
-    });
+    res.status(201).json({ message: 'Account created successfully. 7-day free trial started.', userId: user.id, businessId: business.id, trialEndsAt });
   } catch (error: any) {
     if (error instanceof z.ZodError) return res.status(400).json({ error: error.issues });
     res.status(500).json({ error: error.message });
@@ -115,3 +93,28 @@ export const login = async (req: Request, res: Response) => {
   }
 };
 
+export const deleteAccount = async (req: any, res: Response) => {
+  try {
+    const user = req.user;
+    if (!user?.businessId) return res.status(400).json({ error: 'No business' });
+    if (user.role !== 'OWNER') return res.status(403).json({ error: 'Only account owner can delete' });
+
+    const { password, confirm } = req.body || {};
+    if (confirm !== 'DELETE') {
+      return res.status(400).json({ error: 'Please type DELETE (all caps) to confirm account deletion.' });
+    }
+    if (!password) {
+      return res.status(400).json({ error: 'Password is required to delete account.' });
+    }
+
+    const dbUser = await prisma.user.findUnique({ where: { id: user.userId } });
+    if (!dbUser) return res.status(404).json({ error: 'User not found' });
+    const ok = await verifyPassword(password, dbUser.passwordHash);
+    if (!ok) return res.status(401).json({ error: 'Incorrect password.' });
+
+    await prisma.business.delete({ where: { id: user.businessId } });
+    res.status(200).json({ message: 'Account deleted' });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+};

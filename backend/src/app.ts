@@ -38,7 +38,21 @@ app.use('/api/subscription', subscriptionRoutes);
 app.use('/api/platform', platformRoutes);
 
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-  console.error(err.stack);
+  // Log full error internally for debugging
+  console.error('[API ERROR]', {
+    message: err?.message,
+    code: err?.code,
+    path: req.path,
+    method: req.method,
+    stack: err?.stack
+  });
+
+  // Prisma or technical errors → never expose details to the user
+  const isPrisma = err?.code?.startsWith?.('P') || /prisma|Invalid `/i.test(String(err?.message || ''));
+  if (isPrisma) {
+    return res.status(500).json({ error: 'Something went wrong. Please try again or contact support.' });
+  }
+
   res.status(err.status || 500).json({
     error: process.env.NODE_ENV === 'production' ? 'Internal Server Error' : err.message,
   });

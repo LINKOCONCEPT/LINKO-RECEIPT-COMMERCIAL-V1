@@ -2,18 +2,10 @@
 import Link from "next/link";
 import LanguageText from "./LanguageText";
 import { useEffect, useMemo, useState, useRef } from "react";
-import {
-  ReceiptText, Users, ChartNoAxesCombined, Settings, BookOpen,
-  Printer, MessageCircle, Plus, Search, Save, X, ChevronRight, Store
-} from "lucide-react";
-import {
-  DEFAULT_DATA, readData, writeData, money, requestPersistentStorage, normaliseReceipt
-} from "@/lib/store";
+import { ReceiptText, Users, ChartNoAxesCombined, Settings, BookOpen, Printer, MessageCircle, Plus, Search, Save, X, ChevronRight, Store } from "lucide-react";
+import { DEFAULT_DATA, readData, writeData, money, requestPersistentStorage, normaliseReceipt } from "@/lib/store";
 import type { AppData, Customer, ReceiptRecord, PaymentMethod } from "@/lib/types";
-import {
-  cleanCustomerName, cleanCustomerPhone, normalizeCustomerPhone,
-  validateCustomerName, validateCustomerPhone
-} from "@/lib/customer-validation";
+import { cleanCustomerName, cleanCustomerPhone, normalizeCustomerPhone, validateCustomerName, validateCustomerPhone } from "@/lib/customer-validation";
 import { shareReceiptImage } from "@/lib/receipt-sharing";
 import { loadBackendData } from "@/lib/backend-sync";
 import { api, clearSession } from "@/lib/api";
@@ -53,7 +45,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
   const [data, setData] = useState<AppData>(DEFAULT_DATA);
   const [panel, setPanel] = useState<Panel>("home");
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("profile");
-  const [ready, setReady] = useState(false);
+  const [, setReady] = useState(false);
   const [search, setSearch] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -78,6 +70,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
   const [customersExpanded, setCustomersExpanded] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<PlanCode>("MONTHLY");
   const [myPayments, setMyPayments] = useState<any[]>([]);
+  const [liveCountdown, setLiveCountdown] = useState<string>("");
 
   const subStatus = subscription?.status || "LOADING";
   const isReadOnly = Boolean(subscription?.readOnly);
@@ -127,7 +120,6 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
     setReady(true);
     void requestPersistentStorage();
     setPendingCount(getPendingQueueCount());
-
     try {
       const saved = localStorage.getItem("linko-receipt-language");
       if (saved === "pidgin" || saved === "en") setLanguage(saved);
@@ -156,7 +148,6 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
         setPendingCount(getPendingQueueCount());
       } catch {}
     })();
-
     return () => { active = false; };
   }, [userId]);
 
@@ -199,6 +190,23 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
     }
   }, [panel]);
 
+  useEffect(() => {
+    const endIso = subscription?.subscriptionEndDate;
+    if (!endIso) { setLiveCountdown(""); return; }
+    const end = new Date(endIso).getTime();
+    const tick = () => {
+      const diff = end - Date.now();
+      if (diff <= 0) { setLiveCountdown("Expired"); return; }
+      const d = Math.floor(diff / (24 * 60 * 60 * 1000));
+      const h = Math.floor((diff % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
+      const m = Math.floor((diff % (60 * 60 * 1000)) / (60 * 1000));
+      setLiveCountdown(`${d}d ${h}h ${m}m left`);
+    };
+    tick();
+    const id = setInterval(tick, 30000);
+    return () => clearInterval(id);
+  }, [subscription?.subscriptionEndDate]);
+
   const t = (en: string, pg: string) => language === "pidgin" ? pg : en;
 
   function toggleLanguage() {
@@ -208,10 +216,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
   }
 
   const today = new Date().toDateString();
-  const todayReceipts = useMemo(
-    () => data.receipts.filter(r => new Date(r.date).toDateString() === today),
-    [data.receipts, today]
-  );
+  const todayReceipts = useMemo(() => data.receipts.filter(r => new Date(r.date).toDateString() === today), [data.receipts, today]);
 
   const currencyTotals = (receipts: ReceiptRecord[]) => {
     const totals = new Map<string, number>();
@@ -227,9 +232,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
 
   const todayTotals = currencyTotals(todayReceipts);
   const now = new Date();
-  const weekStart = new Date(now);
-  weekStart.setHours(0, 0, 0, 0);
-  weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+  const weekStart = new Date(now); weekStart.setHours(0, 0, 0, 0); weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const weekReceipts = data.receipts.filter(r => new Date(r.date) >= weekStart && new Date(r.date) <= now);
   const monthReceipts = data.receipts.filter(r => new Date(r.date) >= monthStart && new Date(r.date) <= now);
@@ -239,36 +242,26 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
   const formatTotals = (items: { code: string; total: number; symbol: string }[]) =>
     items.length ? items.map(x => `${x.code} ${money(x.total, x.symbol)}`).join(" · ") : money(0, symbol);
 
-  const recentReceipts = [...data.receipts]
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-    .slice(0, 5);
+  const recentReceipts = [...data.receipts].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 5);
 
   const selectedCustomer = data.customers.find(c => c.id === selectedCustomerId) || null;
   const customerReceipts = selectedCustomer
     ? data.receipts.map(normaliseReceipt).filter(r =>
-        r.customerId
-          ? r.customerId === selectedCustomer.id
+        r.customerId ? r.customerId === selectedCustomer.id
           : r.customerName.trim().toLowerCase() === selectedCustomer.name.trim().toLowerCase() &&
-            (r.customerPhone || "").trim() === (selectedCustomer.phone || "").trim()
-      )
+            (r.customerPhone || "").trim() === (selectedCustomer.phone || "").trim())
     : [];
-
   const customerTotal = currencyTotals(customerReceipts);
   const customerPaid = currencyTotals(customerReceipts.map(r => ({ ...r, total: r.amountPaid })));
   const customerOutstanding = currencyTotals(customerReceipts.map(r => ({ ...r, total: r.balance || 0 })));
 
-  // Customers pagination
-  const filteredCustomers = data.customers.filter(c =>
-  (c.name + " " + (c.phone || "") + " " + (c.address || "")).toLowerCase().includes(search.toLowerCase())
-);
-const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : filteredCustomers.slice(0, 10);
+  const filteredCustomers = data.customers.filter(c => (c.name + " " + (c.phone || "") + " " + (c.address || "")).toLowerCase().includes(search.toLowerCase()));
+  const displayedCustomers = customersExpanded ? filteredCustomers : filteredCustomers.slice(0, 10);
 
   async function saveCustomer() {
     if (blockIfReadOnly("Read-Only mode: renew to add customers.")) return;
-    const nameErr = validateCustomerName(customerName);
-    if (nameErr) { setNotice(nameErr); return; }
-    const phoneErr = validateCustomerPhone(customerPhone);
-    if (phoneErr) { setNotice(phoneErr); return; }
+    const nameErr = validateCustomerName(customerName); if (nameErr) { setNotice(nameErr); return; }
+    const phoneErr = validateCustomerPhone(customerPhone); if (phoneErr) { setNotice(phoneErr); return; }
     if (!customerName.trim()) { setNotice("Please enter the customer name."); return; }
     const normalizedPhone = normalizeCustomerPhone(customerPhone);
     const normalizedName = customerName.trim();
@@ -278,17 +271,15 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
       const res = await api.createCustomer({ name: normalizedName, phone: normalizedPhone || undefined, address: normalizedAddress || undefined });
       const saved = res.customer;
       const existing = data.customers.find(c => c.id === saved.id);
-      const nextCustomers = existing
-        ? data.customers.map(c => c.id === saved.id ? { ...c, ...saved } : c)
+      const nextCustomers = existing ? data.customers.map(c => c.id === saved.id ? { ...c, ...saved } : c)
         : [{ id: saved.id, name: saved.name, phone: saved.phone || "", address: saved.address || undefined, outstandingDebt: 0, receiptCount: 0, lastPurchase: null } as Customer, ...data.customers];
       const nextData = { ...data, customers: nextCustomers };
       (writeData as any)(nextData, userId, true);
       setData(nextData);
       setCustomerName(""); setCustomerPhone(""); setCustomerAddress("");
       setNotice("Customer saved successfully.");
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not save customer.");
-    } finally { setBusy(false); }
+    } catch (err) { setNotice(err instanceof Error ? err.message : "Could not save customer."); }
+    finally { setBusy(false); }
   }
 
   async function saveSettings(form: HTMLFormElement) {
@@ -306,50 +297,21 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
     const accountNumber = String(fd.get("accountNumber") || "").trim();
     const accountName = String(fd.get("accountName") || "").trim();
     const showBankDetails = fd.get("showBankDetails") === "on";
-    const vatSelect = String(fd.get("vatPercentage") || "0");
-    const vatPercentage = vatSelect === "custom" ? Number(fd.get("vatPercentageCustom") || 0) : Number(vatSelect);
+    const vatPercentage = Number(fd.get("vatPercentage") || 0);
     const paperSize = String(fd.get("paperSize") || "80mm");
     const footerMessage = String(fd.get("footerMessage") || "").trim();
     const signatureText = String(fd.get("signatureText") || "").trim();
     const logoUrl = String(fd.get("logoUrl") || "").trim();
-
     setBusy(true);
     try {
-      await api.updateSettings({
-        name: businessName,
-        phone: businessPhone || undefined,
-        email: email || undefined,
-        address: address || undefined,
-        cacNumber: cacNumber || undefined,
-        businessCategory: businessCategory || undefined,
-        defaultCurrency: currency[0],
-        dateFormat,
-        bankName,
-        accountNumber,
-        accountName,
-        showBankDetails,
-        vatPercentage,
-        paperSize,
-        footerMessage,
-        signatureText,
-        logoUrl
-      });
-      const next: AppData = {
-        ...data,
-        settings: {
-          businessName, businessPhone, email, address, cacNumber, businessCategory,
-          currency: currency[0], currencySymbol: currency[1], dateFormat,
-          bankName, accountNumber, accountName, showBankDetails, vatPercentage, paperSize,
-          footerMessage, signatureText, logoUrl
-        } as any
-      };
+      await api.updateSettings({ name: businessName, phone: businessPhone || undefined, email: email || undefined, address: address || undefined, cacNumber: cacNumber || undefined, businessCategory: businessCategory || undefined, defaultCurrency: currency[0], dateFormat, bankName, accountNumber, accountName, showBankDetails, vatPercentage, paperSize, footerMessage, signatureText, logoUrl });
+      const next: AppData = { ...data, settings: { businessName, businessPhone, email, address, cacNumber, businessCategory, currency: currency[0], currencySymbol: currency[1], dateFormat, bankName, accountNumber, accountName, showBankDetails, vatPercentage, paperSize, footerMessage, signatureText, logoUrl } as any };
       (writeData as any)(next, userId, true);
       setData(next);
       setLogoPreview(logoUrl);
       setNotice("Business settings saved.");
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Settings could not be saved.");
-    } finally { setBusy(false); }
+    } catch (err) { setNotice(err instanceof Error ? err.message : "Settings could not be saved."); }
+    finally { setBusy(false); }
   }
 
   async function addPayment() {
@@ -360,33 +322,23 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
     const current = normaliseReceipt(receipt);
     const remaining = Math.max(0, current.total - current.amountPaid);
     if (amount > remaining) { setNotice("Payment cannot be greater than the outstanding balance."); return; }
-    if (current.syncStatus === "PENDING_SYNC") {
-      setNotice("This receipt is saved offline. Reconnect to sync it before adding payments.");
-      return;
-    }
+    if (current.syncStatus === "PENDING_SYNC") { setNotice("This receipt is saved offline. Reconnect to sync it before adding payments."); return; }
     setBusy(true);
     try {
       await api.addPayment(receipt.id, { amount, method: toBackendMethod(paymentMethod), notes: paymentNote.trim() || undefined });
-      const updated = normaliseReceipt({
-        ...current,
-        payments: [...(current.payments || []), { id: crypto.randomUUID(), amount, method: paymentMethod, paidAt: new Date().toISOString(), note: paymentNote.trim() || undefined }]
-      });
+      const updated = normaliseReceipt({ ...current, payments: [...(current.payments || []), { id: crypto.randomUUID(), amount, method: paymentMethod, paidAt: new Date().toISOString(), note: paymentNote.trim() || undefined }] });
       const nextData = { ...data, receipts: data.receipts.map(r => r.id === receipt.id ? updated : r) };
       (writeData as any)(nextData, userId, true);
       setData(nextData);
       setPaymentReceiptId(null); setPaymentAmount(""); setPaymentMethod("Cash"); setPaymentNote("");
       setNotice("Payment recorded. Receipt balance updated.");
       void syncFromBackend();
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Payment could not be confirmed.");
-    } finally { setBusy(false); }
+    } catch (err) { setNotice(err instanceof Error ? err.message : "Payment could not be confirmed."); }
+    finally { setBusy(false); }
   }
 
   async function handleRenew() {
-    if (selectedPlan !== "MONTHLY") {
-      setNotice("Only 1-Month is available now. Other plans are coming soon.");
-      return;
-    }
+    if (selectedPlan !== "MONTHLY") { setNotice("Only Individual Monthly is available now. Other plans are coming soon."); return; }
     setCheckoutBusy(true); setNotice("");
     try {
       const res = await api.initCheckout();
@@ -394,9 +346,8 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
       if (res?.checkoutUrl) window.location.href = res.checkoutUrl;
       else if (res?.reference) setNotice(`Checkout reference created: ${res.reference}.`);
       else setNotice("Unable to initialize checkout.");
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Unable to start renewal.");
-    } finally { setCheckoutBusy(false); }
+    } catch (err) { setNotice(err instanceof Error ? err.message : "Unable to start renewal."); }
+    finally { setCheckoutBusy(false); }
   }
 
   async function shareReceipt(r: ReceiptRecord) {
@@ -410,7 +361,7 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
     }
   }
 
-  const appVersion = "1.2.1";
+  const appVersion = "1.0.0";
 
   function backupStatus(): { days: number | null; last: string } {
     try {
@@ -423,12 +374,7 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
 
   function exportBackup() {
     try {
-      const payload = {
-        format: "LINKO_RECEIPT_LOCAL_BACKUP",
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        data
-      };
+      const payload = { format: "LINKO_RECEIPT_LOCAL_BACKUP", version: 1, exportedAt: new Date().toISOString(), data };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -437,12 +383,17 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
       try { localStorage.setItem("linko-last-backup-at", new Date().toISOString()); } catch {}
-      setNotice("Backup exported. Store the file somewhere safe.");
-    } catch { setNotice("Backup export failed. Please try again."); }
+      setNotice("Data exported. Store the file somewhere safe.");
+    } catch { setNotice("Export failed. Please try again."); }
   }
 
   async function handleClearData() {
-    if (!window.confirm("Clear local cached data on this device? Pending offline receipts will be lost.")) return;
+    const pending = getPendingQueueCount();
+    if (pending > 0) {
+      if (!window.confirm(`${pending} receipt(s) are saved offline and waiting to sync. Clearing local data will lose them permanently. Continue?`)) return;
+    } else {
+      if (!window.confirm("Clear local cached data on this device? You will need to sign in again.")) return;
+    }
     try {
       Object.keys(localStorage).forEach(k => {
         if (k.startsWith("linko-") && k !== "linko-receipt-language") localStorage.removeItem(k);
@@ -453,37 +404,31 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
   }
 
   async function handleDeleteAccount() {
-    if (!window.confirm("This will permanently delete your account and all business records. Continue?")) return;
+    if (!window.confirm("This will permanently delete your account and all business records. This cannot be undone. Continue?")) return;
+    const typed = window.prompt("Type DELETE (all caps) to confirm account deletion:");
+    if (typed !== "DELETE") { setNotice("Confirmation text did not match. Account not deleted."); return; }
+    const password = window.prompt("Enter your account password to confirm:");
+    if (!password) { setNotice("Password is required to delete account."); return; }
     try {
       const token = (await import("@/lib/api")).getToken();
       const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
-      const res = await fetch(`${API_URL}/api/auth/account`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (!res.ok) throw new Error("Delete failed");
+      const res = await fetch(`${API_URL}/api/auth/account`, { method: "DELETE", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ password, confirm: typed }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Delete failed");
       clearSession();
       window.location.replace("/login");
-    } catch (e: any) {
-      setNotice(e?.message || "Could not delete account. Contact support.");
-    }
+    } catch (e: any) { setNotice(e?.message || "Could not delete account. Contact support."); }
   }
 
   function openSubscriptionWhatsApp() {
-    const msg = "Hello LINKOCONCEPT LTD support, I need help with my LINKO RECEIPT subscription (₦1,670/month). Please assist.";
-    window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank", "noopener,noreferrer");
+    const msg = "Hello LINKOCONCEPT LTD support, I need help with my LINKO RECEIPT subscription. Please assist.";
+    window.open("https://wa.me/2349036518088?text=" + encodeURIComponent(msg), "_blank", "noopener,noreferrer");
   }
 
   const subEnd = subscription?.subscriptionEndDate ? new Date(subscription.subscriptionEndDate).toLocaleDateString("en-GB") : "—";
   const linkoShortId = `LNK-${userId.replace(/-/g, "").slice(0, 8).toUpperCase()}`;
   const backup = backupStatus();
-
-  const settingsTabs: [SettingsTab, string][] = [
-    ["profile", "Business Profile"],
-    ["branding", "Receipt & Branding"],
-    ["subscription", "Subscription"],
-    ["data", "Data & Support"]
-  ];
+  const settingsTabs: [SettingsTab, string][] = [["profile", "Business Profile"], ["branding", "Receipt & Branding"], ["subscription", "Subscription"], ["data", "Data & Support"]];
 
   return (
     <LanguageText lang={language}>
@@ -506,7 +451,6 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
             <span>{subscription.warning}</span>
           </div>
         )}
-
         {pendingCount > 0 && (
           <div className="notice" role="status" style={{ borderLeft: "4px solid #c5a059", background: "#fffbeb" }}>
             <span>{pendingCount} receipt(s) saved offline — waiting to sync when online.</span>
@@ -527,10 +471,7 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
         </section>
 
         <nav className="nav-grid" aria-label="Main navigation">
-          <button
-            className={panel === "home" ? "nav-card active" : "nav-card"}
-            onClick={() => { if (blockIfReadOnly("Read-Only mode: renew to create new receipts.")) return; setPanel("home"); }}
-          >
+          <button className={panel === "home" ? "nav-card active" : "nav-card"} onClick={() => { if (blockIfReadOnly("Read-Only mode: renew to create new receipts.")) return; setPanel("home"); }}>
             <ReceiptText /><b>{t("Make Receipt", "Make Receipt")}</b><small>{t("Start a sale", "Start sale")}</small>
           </button>
           <button className={panel === "customers" ? "nav-card active" : "nav-card"} onClick={() => setPanel("customers")}><Users /><b>{t("Customers", "My Customers")}</b><small>{data.customers.length} saved</small></button>
@@ -540,7 +481,6 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
 
         {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Dismiss"><X size={16} /></button></div>}
 
-        {/* HOME PANEL */}
         {panel === "home" && (
           <section className="panel">
             <div className="section-heading">
@@ -574,9 +514,7 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                   <span className="record-main">
                     <b>{r.customerName || "Walk-in customer"}</b>
                     <small>{r.number} · {new Date(r.date).toLocaleDateString("en-GB")}</small>
-                    {r.syncStatus === "PENDING_SYNC" && (
-                      <small style={{ color: "#92400e", fontWeight: 700 }}>PENDING SYNC</small>
-                    )}
+                    {r.syncStatus === "PENDING_SYNC" && (<small style={{ color: "#92400e", fontWeight: 700 }}>PENDING SYNC</small>)}
                   </span>
                   <strong>{money(r.total, r.currencySymbol || CUR.find(c => c[0] === r.currency)?.[1] || symbol)}</strong>
                 </div>
@@ -587,14 +525,7 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
             <div className="section-heading compact"><div><p className="eyebrow">CHOOSE A PORTFOLIO</p><h2>What are you selling?</h2></div></div>
             <div className="portfolio-grid">
               {["Services", "Products", "Other"].map((type) => (
-                <Link
-                  key={type}
-                  href={`/receipt?type=${encodeURIComponent(type)}&customer=${encodeURIComponent(customerName)}&phone=${encodeURIComponent(customerPhone)}&address=${encodeURIComponent(customerAddress)}`}
-                  className="portfolio"
-                  onClick={(e) => {
-                    if (isReadOnly) { e.preventDefault(); setNotice("Read-Only mode: renew to create new receipts."); }
-                  }}
-                >
+                <Link key={type} href={`/receipt?type=${encodeURIComponent(type)}&customer=${encodeURIComponent(customerName)}&phone=${encodeURIComponent(customerPhone)}&address=${encodeURIComponent(customerAddress)}`} className="portfolio" onClick={(e) => { if (isReadOnly) { e.preventDefault(); setNotice("Read-Only mode: renew to create new receipts."); } }}>
                   <span className="portfolio-icon">{type === "Services" ? "✦" : type === "Products" ? "▦" : "＋"}</span>
                   <b>{type}</b>
                   <small>{type === "Services" ? "Work and professional services" : type === "Products" ? "Goods and physical items" : "Any other transaction"}</small>
@@ -611,7 +542,6 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
           </section>
         )}
 
-        {/* CUSTOMERS PANEL */}
         {panel === "customers" && (
           <section className="panel">
             {selectedCustomer ? (
@@ -646,17 +576,7 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                   ))}
                   {customerReceipts.length === 0 && <div className="empty"><ReceiptText /><b>No transactions yet</b><span>Receipts issued to this customer will appear here.</span></div>}
                 </div>
-                <button
-                  className="primary-btn wide customer-sale-btn"
-                  onClick={() => {
-                    if (blockIfReadOnly("Read-Only mode: renew to create a new sale.")) return;
-                    setCustomerName(selectedCustomer.name);
-                    setCustomerPhone(selectedCustomer.phone);
-                    setCustomerAddress(selectedCustomer.address || "");
-                    setPanel("home");
-                    setSelectedCustomerId(null);
-                  }}
-                >
+                <button className="primary-btn wide customer-sale-btn" onClick={() => { if (blockIfReadOnly("Read-Only mode: renew to create a new sale.")) return; setCustomerName(selectedCustomer.name); setCustomerPhone(selectedCustomer.phone); setCustomerAddress(selectedCustomer.address || ""); setPanel("home"); setSelectedCustomerId(null); }}>
                   ＋ New sale for this customer
                 </button>
               </>
@@ -666,10 +586,7 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                   <div><p className="eyebrow">CUSTOMER DIRECTORY</p><h2>Customers</h2></div>
                   <span className="step-tag">{data.customers.length} SAVED</span>
                 </div>
-
-                {isReadOnly ? (
-                  <p className="hint">Read-Only mode: adding customers is disabled until renewal.</p>
-                ) : (
+                {isReadOnly ? (<p className="hint">Read-Only mode: adding customers is disabled until renewal.</p>) : (
                   <div className="inline-form customer-add-form">
                     <input value={customerName} maxLength={60} autoComplete="name" onChange={e => setCustomerName(cleanCustomerName(e.target.value))} placeholder="Customer name" />
                     <input value={customerPhone} maxLength={20} autoComplete="tel" onChange={e => setCustomerPhone(cleanCustomerPhone(e.target.value))} placeholder="080… or +234… / +44…" inputMode="tel" />
@@ -677,10 +594,9 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                     <button className="primary-btn" onClick={() => void saveCustomer()} disabled={busy}><Plus size={17} /> {busy ? "Saving…" : "Add"}</button>
                   </div>
                 )}
-
                 <div className="search-box"><Search size={17} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search customers" /></div>
                 <div className="record-list">
-                  {displayedCustomers.map((c: any, i: number) => (
+                  {displayedCustomers.map((c: any, i) => (
                     <button className="record customer-row" key={`cr-${c.id || i}-${i}`} onClick={() => setSelectedCustomerId(c.id)}>
                       <span className="avatar">{c.name.slice(0, 1).toUpperCase()}</span>
                       <span className="record-main">
@@ -693,11 +609,7 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                     </button>
                   ))}
                   {filteredCustomers.length > 10 && (
-                    <button
-                      className="secondary-btn wide"
-                      onClick={() => setCustomersExpanded(v => !v)}
-                      style={{ marginTop: 8 }}
-                    >
+                    <button className="secondary-btn wide" onClick={() => setCustomersExpanded(v => !v)} style={{ marginTop: 8 }}>
                       {customersExpanded ? "Show less" : `Show more (${filteredCustomers.length - 10} more)`}
                     </button>
                   )}
@@ -708,7 +620,6 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
           </section>
         )}
 
-        {/* SALES PANEL */}
         {panel === "sales" && (
           <section className="panel">
             <div className="section-heading">
@@ -737,7 +648,6 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
           </section>
         )}
 
-        {/* SETTINGS PANEL — TABBED */}
         {panel === "settings" && (
           <section className="panel">
             <div className="section-heading">
@@ -745,33 +655,18 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
               <span className="step-tag">PREFERENCES</span>
             </div>
 
-            <div style={{ display: "flex", gap: 8, marginBottom: 16, overflowX: "auto", padding: "6px 0" }}>
+            <div style={{ display: "flex", gap: 8, marginBottom: 16, overflowX: "auto", padding: "6px 0", WebkitOverflowScrolling: "touch", scrollbarWidth: "thin" }}>
               {settingsTabs.map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setSettingsTab(key)}
-                  style={{
-                    padding: "8px 14px", borderRadius: 999,
-                    border: `1px solid ${settingsTab === key ? "#c5a059" : "transparent"}`,
-                    background: settingsTab === key ? "#14233d" : "transparent",
-                    color: settingsTab === key ? "#f5e6c8" : "#0f172a",
-                    fontSize: 13, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap"
-                  }}
-                >
+                <button key={key} type="button" onClick={() => setSettingsTab(key)} style={{ padding: "8px 14px", borderRadius: 999, border: `1px solid ${settingsTab === key ? "#c5a059" : "transparent"}`, background: settingsTab === key ? "#14233d" : "transparent", color: settingsTab === key ? "#f5e6c8" : "#0f172a", fontSize: 13, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}>
                   {label}
                 </button>
               ))}
             </div>
 
-            {isReadOnly && (
-              <p className="hint">Read-Only mode: business settings cannot be changed until renewal.</p>
-            )}
+            {isReadOnly && (<p className="hint">Read-Only mode: business settings cannot be changed until renewal.</p>)}
 
             <form className="settings-form" onSubmit={e => { e.preventDefault(); void saveSettings(e.currentTarget); }}>
               <fieldset disabled={isReadOnly} style={{ border: "none", padding: 0, margin: 0 }}>
-
-                {/* PROFILE TAB */}
                 <div style={{ display: settingsTab === "profile" ? "block" : "none" }}>
                   <label>Business name<input name="businessName" defaultValue={data.settings.businessName} required placeholder="Your registered or trading name" /></label>
                   <label>Business phone number<input name="businessPhone" defaultValue={data.settings.businessPhone} placeholder="Business contact number" inputMode="tel" /></label>
@@ -799,70 +694,34 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                   <button className="primary-btn wide" type="submit" disabled={busy}><Save size={17} /> {busy ? "Saving…" : "Save profile"}</button>
                 </div>
 
-                {/* BRANDING TAB */}
                 <div style={{ display: settingsTab === "branding" ? "block" : "none" }}>
                   <label>Bank name (optional)<input name="bankName" defaultValue={(data.settings as any).bankName || ""} placeholder="e.g. Zenith Bank" /></label>
                   <label>Account number (optional)<input name="accountNumber" defaultValue={(data.settings as any).accountNumber || ""} placeholder="0123456789" inputMode="numeric" /></label>
                   <label>Account name (optional)<input name="accountName" defaultValue={(data.settings as any).accountName || ""} placeholder="Business account name" /></label>
                   <label style={{ display: "flex", alignItems: "center", gap: 8, flexDirection: "row" }}>
-                    <input type="checkbox" name="showBankDetails" defaultChecked={Boolean((data.settings as any).showBankDetails)} />
+                    <input type="checkbox" name="showBankDetails" defaultChecked={Boolean((data.settings as any).showBankDetails)} style={{ width: 16, height: 16, accentColor: "#0b1f3a" }} />
                     Show bank details on receipts
                   </label>
                   <label>VAT percentage
-                    <select
-                      name="vatPercentage"
-                      defaultValue={[0,5,7.5,10,15,20].includes(Number((data.settings as any).vatPercentage)) ? String(Number((data.settings as any).vatPercentage)) : "custom"}
-                    >
-
+                    <select name="vatPercentage" defaultValue={Number((data.settings as any).vatPercentage) === 7.5 ? "7.5" : "0"}>
                       <option value="0">0% (No VAT)</option>
-                      <option value="5">5%</option>
                       <option value="7.5">7.5% (Nigeria standard)</option>
-                      <option value="10">10%</option>
-                      <option value="15">15%</option>
-                      <option value="20">20%</option>
-                      <option value="custom">Custom…</option>
                     </select>
-                  </label>
-                  <label>Custom VAT % (use only if “Custom” selected)
-                    <input name="vatPercentageCustom" type="number" step="0.01" min="0" max="100" defaultValue={Number((data.settings as any).vatPercentage) || 0} placeholder="e.g. 2.39" />
                   </label>
                   <label>Paper size<select name="paperSize" defaultValue={(data.settings as any).paperSize || "80mm"}><option value="58mm">58mm</option><option value="80mm">80mm</option><option value="A4">A4</option></select></label>
                   <label>Footer message (optional)
-                    <input
-                      name="footerMessage"
-                      id="linko-footer-message"
-                      defaultValue={(data.settings as any).footerMessage || ""}
-                      placeholder="Leave empty for default: Thank you for your patronage."
-                    />
+                    <textarea name="footerMessage" id="linko-footer-message" defaultValue={(data.settings as any).footerMessage || ""} placeholder="Leave empty for default: Thank you for your patronage." maxLength={200} rows={3} style={{ resize: "vertical", width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid #e5e0d5", fontFamily: "inherit", fontSize: 14 }} />
                   </label>
-                  <button
-                    type="button"
-                    className="secondary-btn"
-                    style={{ marginBottom: 12 }}
-                    onClick={() => {
-                      const el = document.getElementById("linko-footer-message") as HTMLInputElement | null;
-                      if (el) el.value = "";
-                    }}
-                  >
+                  <button type="button" className="secondary-btn" style={{ marginBottom: 12 }} onClick={() => { const el = document.getElementById("linko-footer-message") as HTMLTextAreaElement | null; if (el) el.value = ""; }}>
                     Reset footer to default
                   </button>
                   <label>Signature text (optional)<input name="signatureText" defaultValue={(data.settings as any).signatureText || ""} placeholder="e.g. Authorized signature" /></label>
                   <label>Business logo URL (optional)
-                    <input
-                      name="logoUrl"
-                      defaultValue={(data.settings as any).logoUrl || ""}
-                      placeholder="https://.../shop-logo.png"
-                      onChange={e => setLogoPreview(e.target.value)}
-                    />
+                    <input name="logoUrl" defaultValue={(data.settings as any).logoUrl || ""} placeholder="https://.../shop-logo.png" onChange={e => setLogoPreview(e.target.value)} />
                   </label>
                   <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "8px 0 12px" }}>
                     {logoPreview ? (
-                      <img
-                        src={logoPreview}
-                        alt="Business logo preview"
-                        style={{ width: 64, height: 64, objectFit: "contain", border: "1px solid #e5e0d5", borderRadius: 10, background: "#fff" }}
-                        onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                      />
+                      <img src={logoPreview} alt="Business logo preview" style={{ width: 64, height: 64, objectFit: "contain", border: "1px solid #e5e0d5", borderRadius: 10, background: "#fff" }} onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
                     ) : (
                       <div style={{ width: 64, height: 64, borderRadius: "50%", border: "2px solid #c5a059", background: "#14233d", color: "#f5e6c8", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 24 }}>
                         {(data.settings.businessName || "B").trim().charAt(0).toUpperCase()}
@@ -870,45 +729,16 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                     )}
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                       <button type="button" className="secondary-btn" onClick={() => logoFileRef.current?.click()}>Upload / Change logo</button>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        onClick={() => {
-                          const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null;
-                          if (input) input.value = "";
-                          setLogoPreview("");
-                        }}
-                      >
-                        Remove logo
-                      </button>
-                      <input
-                        ref={logoFileRef}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                        style={{ display: "none" }}
-                        onChange={e => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          const reader = new FileReader();
-                          reader.onload = () => {
-                            const dataUrl = String(reader.result || "");
-                            const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null;
-                            if (input) input.value = dataUrl;
-                            setLogoPreview(dataUrl);
-                          };
-                          reader.readAsDataURL(file);
-                        }}
-                      />
+                      <button type="button" className="secondary-btn" onClick={() => { const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null; if (input) input.value = ""; setLogoPreview(""); }}>Remove logo</button>
+                      <input ref={logoFileRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style={{ display: "none" }} onChange={e => { const file = e.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => { const dataUrl = String(reader.result || ""); const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null; if (input) input.value = dataUrl; setLogoPreview(dataUrl); }; reader.readAsDataURL(file); }} />
                     </div>
                   </div>
                   <p className="hint">Logo must be an image (PNG, JPG, WebP, SVG). Leave empty to show business initial in gold circle. PDF not supported.</p>
                   <button className="primary-btn wide" type="submit" disabled={busy}><Save size={17} /> {busy ? "Saving…" : "Save branding"}</button>
                 </div>
-
               </fieldset>
             </form>
 
-            {/* SUBSCRIPTION TAB */}
             {settingsTab === "subscription" && (
               <>
                 <section className="linko-subscription-card" aria-labelledby="linko-subscription-title">
@@ -919,7 +749,7 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                   <div className="linko-id-panel">
                     <span className="linko-id-label">LINKO ID</span>
                     <strong className="linko-id-value">{linkoShortId}</strong>
-                    <small>Permanent short customer ID. Status: {subStatus}{subscription?.daysLeft ? ` · ${subscription.daysLeft} day(s) left` : ""}{subscription?.subscriptionEndDate ? ` · Ends ${subEnd}` : ""}</small>
+                    <small>Permanent short customer ID. Status: {subStatus}{liveCountdown ? ` · ${liveCountdown}` : ""}{subscription?.subscriptionEndDate ? ` · Ends ${subEnd}` : ""}</small>
                   </div>
                   <div className="linko-plan-grid">
                     <div><span>Trial entitlement</span><b>7 days free (once)</b></div>
@@ -927,20 +757,13 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                     <div><span>Grace period</span><b>3 days after expiry</b></div>
                   </div>
                   {subscription?.warning && <p className="linko-subscription-note" style={{ fontWeight: 600 }}>{subscription.warning}</p>}
-                  <p className="linko-subscription-note">
-                    Payments are verified by Flutterwave before activation. {isReadOnly ? "Account is in Read-Only mode (view only)." : "Account write access is active."}
-                  </p>
-
+                  <p className="linko-subscription-note">Payments are verified by Flutterwave before activation. {isReadOnly ? "Account is in Read-Only mode (view only)." : "Account write access is active."}</p>
                   <div className="linko-payment-options">
                     <h4>Choose renewal plan</h4>
                     <label style={{ display: "block", marginBottom: 12 }}>
                       Plan
-                      <select
-                        value={selectedPlan}
-                        onChange={e => setSelectedPlan(e.target.value as PlanCode)}
-                        style={{ display: "block", width: "100%", padding: "8px 10px", marginTop: 6, borderRadius: 8, border: "1px solid #c5a059", background: "#fff", color: "#0f172a" }}
-                      >
-                        <option value="MONTHLY">1-Month — ₦{monthlyPrice.toLocaleString()} (Available)</option>
+                      <select value={selectedPlan} onChange={e => setSelectedPlan(e.target.value as PlanCode)} style={{ display: "block", width: "100%", padding: "8px 10px", marginTop: 6, borderRadius: 8, border: "1px solid #c5a059", background: "#fff", color: "#0f172a" }}>
+                        <option value="MONTHLY">Individual Monthly — ₦{monthlyPrice.toLocaleString()} (Available)</option>
                         <option value="SIX_MONTH" disabled>6-Month — Coming soon</option>
                         <option value="ONE_YEAR" disabled>1-Year — Coming soon</option>
                       </select>
@@ -948,25 +771,20 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                     <div className="linko-payment-option"><span className="payment-option-icon">↗</span><div><b>Secure online checkout</b><small>Card, transfer and USSD via Flutterwave</small></div><span className="linko-option-state">Connected</span></div>
                     <div className="linko-payment-option"><span className="payment-option-icon">✓</span><div><b>Payment history</b><small>{lastReference ? `Last ref: ${lastReference}` : "Transaction references recorded by backend"}</small></div><span className="linko-option-state">Synced</span></div>
                   </div>
-
                   <button className="primary-btn wide" type="button" onClick={() => void handleRenew()} disabled={checkoutBusy || selectedPlan !== "MONTHLY"}>
                     {checkoutBusy ? "Opening secure checkout…" : `Renew subscription · ₦${monthlyPrice.toLocaleString()}`}
                   </button>
-
-                  <button
-                    type="button"
-                    className="secondary-btn wide"
-                    style={{ marginTop: 10 }}
-                    onClick={openSubscriptionWhatsApp}
-                  >
+                  <button type="button" className="secondary-btn wide" style={{ marginTop: 10 }} onClick={openSubscriptionWhatsApp}>
                     <MessageCircle size={16} /> WhatsApp support for subscription
                   </button>
                 </section>
 
                 {myPayments.length > 0 && (
-                  <section style={{ marginTop: 16 }}>
-                    <div className="section-heading compact"><div><p className="eyebrow">PAYMENT HISTORY</p><h3>Recent subscription payments</h3></div></div>
-                    <div className="record-list">
+                  <details style={{ marginTop: 16 }}>
+                    <summary style={{ cursor: "pointer", fontWeight: 700, padding: "10px 0", fontSize: 14, listStyle: "none" }}>
+                      ▸ Payment history ({myPayments.length}) — tap to expand
+                    </summary>
+                    <div className="record-list" style={{ marginTop: 8 }}>
                       {myPayments.map((p: any) => (
                         <div className="record" key={p.id}>
                           <span className="avatar"><ReceiptText /></span>
@@ -978,22 +796,16 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                             </small>
                           </span>
                           {p.status === "PENDING" && (
-                            <button
-                              className="secondary-btn"
-                              onClick={() => { window.location.href = `/settings/subscription?tx_ref=${encodeURIComponent(p.reference)}`; }}
-                            >
-                              Verify
-                            </button>
+                            <button className="secondary-btn" onClick={() => { window.location.href = `/settings/subscription?tx_ref=${encodeURIComponent(p.reference)}`; }}>Verify</button>
                           )}
                         </div>
                       ))}
                     </div>
-                  </section>
+                  </details>
                 )}
               </>
             )}
 
-            {/* DATA & SUPPORT TAB */}
             {settingsTab === "data" && (
               <>
                 <div className="backup-controls" style={{ marginTop: 16 }}>
@@ -1001,43 +813,28 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                   <div style={{ display: "grid", gap: 10 }}>
                     <div style={{ fontSize: 13 }}>
                       <b>Notifications:</b>{" "}
-                      <input
-                        type="checkbox"
-                        defaultChecked={(typeof window !== "undefined" && localStorage.getItem("linko-notifications") !== "0")}
-                        onChange={e => { try { localStorage.setItem("linko-notifications", e.target.checked ? "1" : "0"); } catch {} }}
-                      />{" "}
+                      <input type="checkbox" defaultChecked={(typeof window !== "undefined" && localStorage.getItem("linko-notifications") !== "0")} onChange={e => { try { localStorage.setItem("linko-notifications", e.target.checked ? "1" : "0"); } catch {} }} />{" "}
                       Enable renewal &amp; offline notifications
                     </div>
-
                     <div style={{ fontSize: 13, padding: "8px 10px", borderRadius: 8, background: "#f8f6f0", border: "1px solid #e5e0d5" }}>
-                      <b>Last backup:</b> {backup.last}
-                      {backup.days !== null && backup.days >= 7 && (
-                        <div style={{ color: "#92400e", fontWeight: 700, marginTop: 4 }}>
-                          ⚠ Last backup was {backup.days} days ago — export a backup now.
-                        </div>
-                      )}
-                      <button className="secondary-btn" type="button" style={{ marginTop: 8 }} onClick={exportBackup}>
-                        <Save size={16} /> Export backup
-                      </button>
+                      <b>Last export:</b> {backup.last}
+                      {backup.days !== null && backup.days >= 7 && (<div style={{ color: "#92400e", fontWeight: 700, marginTop: 4 }}>⚠ Last export was {backup.days} days ago — export your data now.</div>)}
+                      <button className="secondary-btn" type="button" style={{ marginTop: 8 }} onClick={exportBackup}><Save size={16} /> Export my data</button>
+                      <p style={{ fontSize: 11, color: "#6b7280", marginTop: 6, marginBottom: 0 }}>Downloads a JSON file of your settings, customers and receipts. Store it safely.</p>
                     </div>
-
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                       <button className="secondary-btn" type="button" onClick={() => void handleClearData()}>Clear local data</button>
-                      <button className="secondary-btn" type="button" onClick={() => window.open("https://wa.me/?text=" + encodeURIComponent("Hello LINKOCONCEPT support, I need help with LINKO RECEIPT."), "_blank", "noopener,noreferrer")}>Help / WhatsApp us</button>
+                      <button className="secondary-btn" type="button" onClick={openSubscriptionWhatsApp}>Help / WhatsApp us</button>
                     </div>
-
                     <div style={{ fontSize: 12, color: "#6b7280" }}>
                       <a href="/terms" style={{ marginRight: 12, textDecoration: "underline" }}>Terms</a>
                       <a href="/privacy" style={{ marginRight: 12, textDecoration: "underline" }}>Privacy</a>
                       <a href="/about" style={{ textDecoration: "underline" }}>About LINKO</a>
                     </div>
-                    <div style={{ fontSize: 12, color: "#6b7280" }}>
-                      LINKO RECEIPT v{appVersion} · © {new Date().getFullYear()} LINKOCONCEPT LTD
-                    </div>
+                    <div style={{ fontSize: 12, color: "#6b7280" }}>LINKO RECEIPT v{appVersion} · © {new Date().getFullYear()} LINKOCONCEPT LTD</div>
                     <button className="secondary-btn" type="button" style={{ color: "#991b1b", borderColor: "#fca5a5" }} onClick={() => void handleDeleteAccount()}>Delete account</button>
                   </div>
                 </div>
-
                 <div className="settings-language" style={{ marginTop: 16 }}>
                   <b>Interface language</b>
                   <button className="language-toggle" onClick={toggleLanguage}>{language === "en" ? "English" : "Pidgin"} · Switch language</button>
@@ -1052,7 +849,6 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
           </section>
         )}
 
-        {/* RECEIPT BOOK PANEL */}
         {panel === "book" && (
           <section className="panel">
             <div className="section-heading">
@@ -1076,11 +872,7 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                           <b>{r.customerName || "Walk-in customer"}</b>
                           <small>{r.number} · {new Date(r.date).toLocaleDateString("en-GB")}</small>
                           <span className={`payment-stamp ${(r.paymentStatus || "UNPAID").toLowerCase()}`}>{r.paymentStatus}</span>
-                          {isPending && (
-                            <span style={{ display: "inline-block", marginLeft: 8, padding: "2px 8px", borderRadius: 999, background: "#fef3c7", color: "#92400e", fontSize: 10, fontWeight: 800 }}>
-                              PENDING SYNC
-                            </span>
-                          )}
+                          {isPending && (<span style={{ display: "inline-block", marginLeft: 8, padding: "2px 8px", borderRadius: 999, background: "#fef3c7", color: "#92400e", fontSize: 10, fontWeight: 800 }}>PENDING SYNC</span>)}
                         </span>
                         <strong>{money(r.total, sym)}</strong>
                         {!isReadOnly && !isPending && <button className="icon-btn" onClick={() => void shareReceipt(r)} title="Share on WhatsApp"><MessageCircle /></button>}
@@ -1111,7 +903,6 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
           </section>
         )}
 
-        {/* RECEIPT DETAIL MODAL */}
         {selectedReceiptId && (
           <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setSelectedReceiptId(null); }}>
             <section className="modal-card transaction-detail-modal" role="dialog" aria-modal="true" aria-labelledby="transaction-detail-title">
@@ -1125,11 +916,7 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                 return (
                   <>
                     <p className="eyebrow transaction-print-eyebrow">OFFICIAL RECEIPT · TRANSACTION DETAILS</p>
-                    {isPending && (
-                      <div style={{ margin: "0 0 10px", padding: "6px 10px", borderRadius: 8, background: "#fef3c7", color: "#92400e", fontSize: 12, fontWeight: 700 }}>
-                        PENDING SYNC — will sync to cloud when online
-                      </div>
-                    )}
+                    {isPending && (<div style={{ margin: "0 0 10px", padding: "6px 10px", borderRadius: 8, background: "#fef3c7", color: "#92400e", fontSize: 12, fontWeight: 700 }}>PENDING SYNC — will sync to cloud when online</div>)}
                     <h2 className="transaction-business-name">{r.businessName}</h2>
                     <p className="transaction-business-phone">{r.businessPhone}</p>
                     <h2 id="transaction-detail-title">{r.number}</h2>
@@ -1137,7 +924,7 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                     <div className="transaction-customer-print">
                       <b>Customer details</b>
                       <div className="transaction-customer-field"><span className="transaction-customer-label">Name</span><strong>{r.customerName || "Walk-in customer"}</strong></div>
-                      {r.customerPhone && <div className="transaction-customer-field"><span className="transaction-customer-label">Phone</span><strong>{r.customerPhone}</strong></div>}
+                      {r.customerPhone && (<div className="transaction-customer-field"><span className="transaction-customer-label">Phone</span><strong>{r.customerPhone}</strong></div>)}
                     </div>
                     {!isReadOnly && !isPending && (
                       <div className="transaction-detail-actions">
@@ -1158,9 +945,7 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
                     <div className="transaction-totals">
                       <div><span>Subtotal</span><b>{money(r.total - (Number((r as any).tax || 0)) + (r.discount || 0), sym)}</b></div>
                       <div><span>Discount</span><b>{money(r.discount || 0, sym)}</b></div>
-                      {Number((r as any).tax || 0) > 0 && (
-                        <div><span>VAT</span><b>{money(Number((r as any).tax), sym)}</b></div>
-                      )}
+                      {Number((r as any).tax || 0) > 0 && (<div><span>VAT</span><b>{money(Number((r as any).tax), sym)}</b></div>)}
                       <div><span>Total</span><b>{money(r.total, sym)}</b></div>
                       <div><span>Paid</span><b>{money(r.amountPaid, sym)}</b></div>
                       <div><span>Outstanding</span><b>{money(r.balance || 0, sym)}</b></div>
@@ -1183,7 +968,6 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
           </div>
         )}
 
-        {/* ADD PAYMENT MODAL */}
         {paymentReceiptId && (
           <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setPaymentReceiptId(null); }}>
             <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="payment-modal-title">
@@ -1212,7 +996,6 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
           </div>
         )}
 
-        {/* LANGUAGE SETUP */}
         {showLanguageSetup && (
           <div className="modal-backdrop language-setup-backdrop">
             <section className="modal-card language-setup" role="dialog" aria-modal="true" aria-labelledby="language-setup-title">
@@ -1233,7 +1016,7 @@ const displayedCustomers: Customer[] = customersExpanded ? filteredCustomers : f
               <p style={{ margin: 0, fontWeight: 700, letterSpacing: 0.4 }}>LINKO RECEIPT — Built with intention.</p>
               <p style={{ margin: "6px 0 0", fontSize: 13, opacity: 0.92 }}>Simple to use, powerful technology behind. Clear records. Better business.</p>
             </div>
-          ) : !isReadOnly ? (
+          ) : (!isReadOnly && panel !== "settings") ? (
             <div className="footer-actions">
               <button onClick={() => window.print()}><Printer /> Print page</button>
               <button className="home-whatsapp-btn" onClick={() => window.open("https://wa.me/?text=" + encodeURIComponent("Discover LINKO - RECEIPT. Made in Nigeria but Trusted Globally."), "_blank", "noopener,noreferrer")}><MessageCircle /> WhatsApp</button>

@@ -195,3 +195,20 @@
 /* 2026-12-04 controlled commercial UX corrections */
 .customer-add-form{grid-template-columns:repeat(4,minmax(0,1fr))}.sales-period-stats{margin:14px 0 18px}.sales-period-stats>div{min-width:0}.sales-period-stats b{overflow-wrap:anywhere}.record-main small{overflow-wrap:anywhere}
 @media(max-width:760px){.customer-add-form{grid-template-columns:1fr}.sales-period-stats{grid-template-columns:1fr 1fr}.sales-period-stats b{font-size:12px}}
+
+/* === Mobile-readable typography (LINKO V1 mobile-first) === */
+@media (max-width: 640px) {
+  body { font-size: 15px; line-height: 1.5; }
+  h1 { font-size: 24px; }
+  h2 { font-size: 19px; }
+  h3 { font-size: 17px; }
+
+  /* Inputs 16px prevents iOS Safari auto-zoom on focus */
+  input, select, textarea { font-size: 16px !important; }
+
+  button { font-size: 14px; }
+  label { font-size: 14px; }
+
+  /* Slightly larger tap targets on phone */
+  .auth-submit, .primary-btn, .secondary-btn { min-height: 44px; padding-top: 12px; padding-bottom: 12px; }
+}

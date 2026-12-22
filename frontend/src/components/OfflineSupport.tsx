@@ -62,7 +62,7 @@ export default function OfflineSupport() {
         // Only public assets are cached in this release. Authenticated pages and
         // workspace data must never be considered offline-ready.
         try {
-          const cache = await caches.open("linko-receipt-public-assets-v10");
+          const cache = await caches.open("linko-receipt-public-assets-v11");
           const required = ["/offline.html", "/manifest.webmanifest", "/linkoconcept-master-logo.webp", "/linko-icon-192.png", "/linko-icon-512.png"];
           const checks = await Promise.all(required.map(path => cache.match(path)));
           setShellReady(checks.every(Boolean));
