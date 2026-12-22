@@ -13,7 +13,7 @@ export default function AboutPage() {
         <p style={{ margin: 0, fontSize: 12, letterSpacing: 1, color: "#c5a059", fontWeight: 700 }}>ABOUT LINKO RECEIPT</p>
         <h1 style={{ color: "#0b1f3a", margin: "8px 0 4px", fontSize: 28 }}>LINKO RECEIPT</h1>
         <p style={{ color: "#6b7280", fontSize: 13, margin: "0 0 4px" }}>
-          A product of LINKOCONCEPT LTD Â· RC: 10040021
+          A product of LINKOCONCEPT LTD · RC: 10040021
         </p>
         <p style={{ color: "#c5a059", fontSize: 14, fontWeight: 700, margin: "0 0 20px" }}>
           Powerful Technology. Simple Appearance.
@@ -97,4 +97,5 @@ export default function AboutPage() {
     </main>
   );
 }
+
 

@@ -12,11 +12,11 @@ import { api } from "@/lib/api";
 import { enqueueReceipt, syncPendingReceipts, getPendingQueueCount } from "@/lib/offline-queue";
 
 const CURRENCIES: [string, string, string][] = [
-  ["NGN", "₦", "Nigeria"], ["USD", "$", "United States"], ["GBP", "£", "United Kingdom"],
-  ["EUR", "€", "Eurozone"], ["GHS", "₵", "Ghana"], ["KES", "KSh", "Kenya"],
+  ["NGN", "\u20A6", "Nigeria"], ["USD", "$", "United States"], ["GBP", "\u00A3", "United Kingdom"],
+  ["EUR", "\u20AC", "Eurozone"], ["GHS", "\u20B5", "Ghana"], ["KES", "KSh", "Kenya"],
   ["ZAR", "R", "South Africa"], ["CAD", "C$", "Canada"], ["AUD", "A$", "Australia"],
-  ["AED", "د.إ", "United Arab Emirates"], ["INR", "₹", "India"], ["JPY", "¥", "Japan"],
-  ["CNY", "¥", "China"], ["SAR", "﷼", "Saudi Arabia"], ["XOF", "CFA", "West African CFA"],
+  ["AED", "\u062F.\u0625", "United Arab Emirates"], ["INR", "\u20B9", "India"], ["JPY", "\u00A5", "Japan"],
+  ["CNY", "\u00A5", "China"], ["SAR", "\uFDFC", "Saudi Arabia"], ["XOF", "CFA", "West African CFA"],
   ["XAF", "FCFA", "Central African CFA"]
 ];
 

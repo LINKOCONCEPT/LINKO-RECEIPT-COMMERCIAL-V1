@@ -1,11 +1,11 @@
-﻿import { api, getToken } from '@/lib/api';
+import { api, getToken } from '@/lib/api';
 import type { AppData, Customer, ReceiptRecord, PaymentMethod, AppSettings } from '@/lib/types';
-import { DEFAULT_DATA, normaliseReceipt } from '@/lib/store';
+import { normaliseReceipt } from '@/lib/store';
 
 const SYMBOLS: Record<string, string> = {
-  NGN: '₦', USD: '$', GBP: '£', EUR: '€', GHS: '₵', ZAR: 'R',
-  KES: 'KSh', CAD: 'C$', AUD: 'A$', AED: 'د.إ', INR: '₹',
-  JPY: '¥', CNY: '¥', SAR: '﷼', XOF: 'CFA', XAF: 'FCFA'
+  NGN: '\u20A6', USD: '$', GBP: '\u00A3', EUR: '\u20AC', GHS: '\u20B5', ZAR: 'R',
+  KES: 'KSh', CAD: 'C$', AUD: 'A$', AED: '\u062F.\u0625', INR: '\u20B9',
+  JPY: '\u00A5', CNY: '\u00A5', SAR: '\uFDFC', XOF: 'CFA', XAF: 'FCFA'
 };
 
 function mapBackendMethod(m: string): PaymentMethod {
@@ -30,18 +30,13 @@ export function normalizePhoneDisplay(phone?: string | null): string {
 export async function loadBackendData(): Promise<AppData | null> {
   const token = getToken();
   if (!token) return null;
-
   try {
     const [settingsRes, customersRes, receiptsRes] = await Promise.all([
-      api.getSettings(),
-      api.searchCustomers(''),
-      api.listReceipts('')
+      api.getSettings(), api.searchCustomers(''), api.listReceipts('')
     ]);
-
     const b = settingsRes.settings;
-    const symbol = SYMBOLS[b.defaultCurrency || 'NGN'] || '₦';
-
-    const settings: AppSettings = {
+    const symbol = SYMBOLS[b.defaultCurrency || 'NGN'] || '\u20A6';
+    const settings = {
       businessName: b.name || 'Your Business Name',
       businessPhone: b.phone || '',
       email: b.email || '',
@@ -60,55 +55,31 @@ export async function loadBackendData(): Promise<AppData | null> {
       footerMessage: b.footerMessage || '',
       signatureText: b.signatureText || '',
       logoUrl: b.logoUrl || ''
-    };
-
+    } as unknown as AppSettings;
     const customers: Customer[] = (customersRes.customers || []).map((c: any, idx: number) => ({
-      id: c.id || `cust-${idx}`,
-      name: c.name || 'Unnamed customer',
-      phone: normalizePhoneDisplay(c.phone),
-      address: c.address || undefined,
-      lastPurchase: c.lastPurchase || null,
-      outstandingDebt: Number(c.outstandingDebt || 0),
+      id: c.id || 'cust-' + idx, name: c.name || 'Unnamed customer',
+      phone: normalizePhoneDisplay(c.phone), address: c.address || undefined,
+      lastPurchase: c.lastPurchase || null, outstandingDebt: Number(c.outstandingDebt || 0),
       receiptCount: Number(c.receiptCount || 0)
     }));
-
     const receipts: ReceiptRecord[] = (receiptsRes.receipts || []).map((r: any) => {
       const rec: ReceiptRecord = {
-        id: r.id,
-        number: r.receiptNumber,
-        date: r.createdAt,
-        businessName: settings.businessName,
-        businessPhone: settings.businessPhone,
+        id: r.id, number: r.receiptNumber, date: r.createdAt,
+        businessName: settings.businessName, businessPhone: settings.businessPhone,
         customerName: r.customer?.name || 'Walk-in customer',
         customerPhone: normalizePhoneDisplay(r.customer?.phone || ''),
-        customerId: r.customerId || undefined,
-        customerAddress: r.customer?.address || undefined,
-        currency: r.currency || settings.currency,
-        currencySymbol: SYMBOLS[r.currency] || symbol,
-        lines: (r.items || []).map((i: any, idx: number) => ({
-          id: i.id || `line-${idx}`,
-          description: i.description,
-          quantity: Number(i.quantity),
-          unitPrice: Number(i.unitPrice)
-        })),
-        discount: Number(r.discount || 0),
-        tax: Number(r.tax || 0),
-        amountPaid: Number(r.amountPaid || 0),
-        total: Number(r.total || 0),
-        balance: Number(r.balance || 0),
+        customerId: r.customerId || undefined, customerAddress: r.customer?.address || undefined,
+        currency: r.currency || settings.currency, currencySymbol: SYMBOLS[r.currency] || symbol,
+        lines: (r.items || []).map((i: any, idx: number) => ({ id: i.id || 'line-' + idx, description: i.description, quantity: Number(i.quantity), unitPrice: Number(i.unitPrice) })),
+        discount: Number(r.discount || 0), tax: Number(r.tax || 0),
+        amountPaid: Number(r.amountPaid || 0), total: Number(r.total || 0), balance: Number(r.balance || 0),
         paymentStatus: r.status,
-        payments: (r.transactions || []).map((t: any, idx: number) => ({
-          id: t.id || `pay-${idx}`,
-          amount: Number(t.amount),
-          method: mapBackendMethod(t.method),
-          paidAt: t.createdAt
-        })),
+        payments: (r.transactions || []).map((t: any, idx: number) => ({ id: t.id || 'pay-' + idx, amount: Number(t.amount), method: mapBackendMethod(t.method), paidAt: t.createdAt })),
         dueDate: r.balanceDueDate || undefined,
         paymentMethod: r.transactions?.[0] ? mapBackendMethod(r.transactions[0].method) : undefined
       };
       return normaliseReceipt(rec);
     });
-
     return { settings, customers, receipts };
   } catch (err: any) {
     if (err?.isAuthError) return null;

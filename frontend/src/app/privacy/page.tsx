@@ -85,10 +85,10 @@ export default function PrivacyPage() {
         <p style={{ margin: 0, fontSize: 12, letterSpacing: 1, color: "#c5a059", fontWeight: 700 }}>LINKO RECEIPT</p>
         <h1 style={{ color: "#0b1f3a", margin: "8px 0 4px", fontSize: 28 }}>Privacy Policy</h1>
         <p style={{ color: "#6b7280", fontSize: 13, margin: "0 0 4px" }}>
-          Published by: LINKOCONCEPT LTD Â· RC Number: 10040021
+          Published by: LINKOCONCEPT LTD · RC Number: 10040021
         </p>
         <p style={{ color: "#6b7280", fontSize: 13, margin: "0 0 20px" }}>
-          Version 1.0 Â· Date: 21 December 2026
+          Version 1.0 · Date: 21 December 2026
         </p>
         <hr style={{ border: "none", borderTop: "1px solid #e5e0d5", margin: "16px 0 20px" }} />
         {SECTIONS.map((s) => (
@@ -107,4 +107,5 @@ export default function PrivacyPage() {
     </main>
   );
 }
+
 
