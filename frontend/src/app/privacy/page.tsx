@@ -13,10 +13,10 @@ const SECTIONS: { heading: string; body: string[] }[] = [
   {
     heading: "2. Information We May Collect",
     body: [
-      "Account information: business name; account ownerâ€™s name; phone number and email address, where supplied; login and account information.",
+      "Account information: business name; account owner’s name; phone number and email address, where supplied; login and account information.",
       "Business and transaction information: customer names and contact details entered by the user; receipt details; items, quantities, prices and transaction totals; payment method and payment status; business settings and records created through the platform.",
       "Technical information: device and browser information; session and security information; technical logs needed to operate, protect and troubleshoot the service.",
-      "Payment information: subscription payment information may be processed through Flutterwave. Payment-card or bank credentials are handled according to the payment providerâ€™s processes and are not represented as being stored directly by LINKO RECEIPT.",
+      "Payment information: subscription payment information may be processed through Flutterwave. Payment-card or bank credentials are handled according to the payment provider’s processes and are not represented as being stored directly by LINKO RECEIPT.",
     ],
   },
   {
@@ -31,7 +31,7 @@ const SECTIONS: { heading: string; body: string[] }[] = [
       "Flutterwave is the payment provider for LINKO RECEIPT V1 subscription payments.",
       "Subscription renewal is manual under V1. Automatic subscription debit is not enabled as the V1 renewal method.",
       "Payment verification is required before a subscription is activated or renewed.",
-      "Users should review Flutterwaveâ€™s applicable privacy information when making payments through its services.",
+      "Users should review Flutterwave’s applicable privacy information when making payments through its services.",
     ],
   },
   {
@@ -101,7 +101,7 @@ export default function PrivacyPage() {
         ))}
         <hr style={{ border: "none", borderTop: "1px solid #e5e0d5", margin: "24px 0 16px" }} />
         <p style={{ color: "#6b7280", fontSize: 12, textAlign: "center" }}>
-          LINKOCONCEPT LTD â€” Built with intention, structured with discipline, and designed to last.
+          LINKOCONCEPT LTD — Built with intention, structured with discipline, and designed to last.
         </p>
       </div>
     </main>

@@ -10,6 +10,7 @@ import { shareReceiptImage } from "@/lib/receipt-sharing";
 import { loadBackendData } from "@/lib/backend-sync";
 import { api, clearSession } from "@/lib/api";
 import { syncPendingReceipts, getPendingQueueCount } from "@/lib/offline-queue";
+import { saveSubCache, getSubCache } from "@/lib/sub-cache";
 
 type Panel = "home" | "customers" | "sales" | "settings" | "book";
 type SettingsTab = "profile" | "branding" | "subscription" | "data";
@@ -59,7 +60,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
   const [paymentNote, setPaymentNote] = useState("");
   const [language, setLanguage] = useState<"en" | "pidgin">("en");
   const [showLanguageSetup, setShowLanguageSetup] = useState(false);
-  const [subscription, setSubscription] = useState<any | null>(null);
+  const [subscription, setSubscription] = useState<any | null>(() => getSubCache());
   const [monthlyPrice, setMonthlyPrice] = useState<number>(1670);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [lastReference, setLastReference] = useState("");
@@ -104,7 +105,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
         (writeData as any)(merged, userId, true);
       }
       if (subRes) {
-        setSubscription(subRes.subscription || subRes);
+        const sub = subRes.subscription || subRes; setSubscription(sub); saveSubCache(sub);
         if (typeof subRes.monthlyPriceNgn === "number") setMonthlyPrice(subRes.monthlyPriceNgn);
       }
       if (payRes?.payments) setMyPayments(payRes.payments);
@@ -141,7 +142,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
           (writeData as any)(merged, userId, true);
         }
         if (subRes) {
-          setSubscription(subRes.subscription || subRes);
+          const sub = subRes.subscription || subRes; setSubscription(sub); saveSubCache(sub);
           if (typeof subRes.monthlyPriceNgn === "number") setMonthlyPrice(subRes.monthlyPriceNgn);
         }
         if (payRes?.payments) setMyPayments(payRes.payments);
@@ -238,7 +239,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
   const monthReceipts = data.receipts.filter(r => new Date(r.date) >= monthStart && new Date(r.date) <= now);
   const weekTotals = currencyTotals(weekReceipts);
   const monthTotals = currencyTotals(monthReceipts);
-  const symbol = data.settings.currencySymbol || "â‚¦";
+  const symbol = data.settings.currencySymbol || "₦";
   const formatTotals = (items: { code: string; total: number; symbol: string }[]) =>
     items.length ? items.map(x => `${x.code} ${money(x.total, x.symbol)}`).join(" · ") : money(0, symbol);
 
@@ -353,7 +354,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
   async function shareReceipt(r: ReceiptRecord) {
     if (blockIfReadOnly("Read-Only mode: printing and sharing are disabled until renewal.")) return;
     const sym = r.currencySymbol || (r.currency === data.settings.currency ? symbol : (CUR.find(c => c[0] === r.currency)?.[1] || ""));
-    setNotice("Preparing receipt for sharingâ€¦");
+    setNotice("Preparing receipt for sharing…");
     try { setNotice(await shareReceiptImage(normaliseReceipt(r), sym, (data.settings as any).logoUrl || undefined)); }
     catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") setNotice("Sharing cancelled.");
@@ -425,7 +426,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
     window.open("https://wa.me/2349036518088?text=" + encodeURIComponent(msg), "_blank", "noopener,noreferrer");
   }
 
-  const subEnd = subscription?.subscriptionEndDate ? new Date(subscription.subscriptionEndDate).toLocaleDateString("en-GB") : "â€”";
+  const subEnd = subscription?.subscriptionEndDate ? new Date(subscription.subscriptionEndDate).toLocaleDateString("en-GB") : "—";
   const linkoShortId = `LNK-${userId.replace(/-/g, "").slice(0, 8).toUpperCase()}`;
   const backup = backupStatus();
   const settingsTabs: [SettingsTab, string][] = [["profile", "Business Profile"], ["branding", "Receipt & Branding"], ["subscription", "Subscription"], ["data", "Data & Support"]];
@@ -453,7 +454,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
         )}
         {pendingCount > 0 && (
           <div className="notice" role="status" style={{ borderLeft: "4px solid #c5a059", background: "#fffbeb" }}>
-            <span>{pendingCount} receipt(s) saved offline â€” waiting to sync when online.</span>
+            <span>{pendingCount} receipt(s) saved offline — waiting to sync when online.</span>
           </div>
         )}
 
@@ -499,7 +500,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                   {data.customers.slice(0, 20).map((c, i) => <option key={`hc-${c.id || i}-${i}`} value={c.name}>{c.phone}</option>)}
                 </datalist>
               </label>
-              <label>Customer phone<input value={customerPhone} maxLength={20} autoComplete="tel" onChange={e => setCustomerPhone(cleanCustomerPhone(e.target.value))} placeholder="080â€¦ or +234â€¦ / +44â€¦" inputMode="tel" /></label>
+              <label>Customer phone<input value={customerPhone} maxLength={20} autoComplete="tel" onChange={e => setCustomerPhone(cleanCustomerPhone(e.target.value))} placeholder="080… or +234… / +44…" inputMode="tel" /></label>
               <label>Customer address (Optional)<input value={customerAddress} maxLength={180} onChange={e => setCustomerAddress(e.target.value)} placeholder="Street, area or city (optional)" /></label>
             </div>
 
@@ -548,7 +549,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
               <>
                 <div className="section-heading">
                   <div><p className="eyebrow">CUSTOMER ACCOUNT</p><h2>{selectedCustomer.name}</h2></div>
-                  <button className="secondary-btn" onClick={() => setSelectedCustomerId(null)}>â† Directory</button>
+                  <button className="secondary-btn" onClick={() => setSelectedCustomerId(null)}>â Directory</button>
                 </div>
                 <div className="customer-profile">
                   <div className="customer-profile-top">
@@ -577,7 +578,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                   {customerReceipts.length === 0 && <div className="empty"><ReceiptText /><b>No transactions yet</b><span>Receipts issued to this customer will appear here.</span></div>}
                 </div>
                 <button className="primary-btn wide customer-sale-btn" onClick={() => { if (blockIfReadOnly("Read-Only mode: renew to create a new sale.")) return; setCustomerName(selectedCustomer.name); setCustomerPhone(selectedCustomer.phone); setCustomerAddress(selectedCustomer.address || ""); setPanel("home"); setSelectedCustomerId(null); }}>
-                  ï¼‹ New sale for this customer
+                  ＋ New sale for this customer
                 </button>
               </>
             ) : (
@@ -589,9 +590,9 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                 {isReadOnly ? (<p className="hint">Read-Only mode: adding customers is disabled until renewal.</p>) : (
                   <div className="inline-form customer-add-form">
                     <input value={customerName} maxLength={60} autoComplete="name" onChange={e => setCustomerName(cleanCustomerName(e.target.value))} placeholder="Customer name" />
-                    <input value={customerPhone} maxLength={20} autoComplete="tel" onChange={e => setCustomerPhone(cleanCustomerPhone(e.target.value))} placeholder="080â€¦ or +234â€¦ / +44â€¦" inputMode="tel" />
+                    <input value={customerPhone} maxLength={20} autoComplete="tel" onChange={e => setCustomerPhone(cleanCustomerPhone(e.target.value))} placeholder="080… or +234… / +44…" inputMode="tel" />
                     <input value={customerAddress} maxLength={180} onChange={e => setCustomerAddress(e.target.value)} placeholder="Customer address (Optional)" />
-                    <button className="primary-btn" onClick={() => void saveCustomer()} disabled={busy}><Plus size={17} /> {busy ? "Savingâ€¦" : "Add"}</button>
+                    <button className="primary-btn" onClick={() => void saveCustomer()} disabled={busy}><Plus size={17} /> {busy ? "Saving…" : "Add"}</button>
                   </div>
                 )}
                 <div className="search-box"><Search size={17} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search customers" /></div>
@@ -675,7 +676,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                   <label>RC Number / CAC (optional)<input name="cacNumber" defaultValue={(data.settings as any).cacNumber || ""} placeholder="e.g. RC 10040021" /></label>
                   <label>Business category (optional)
                     <select name="businessCategory" defaultValue={(data.settings as any).businessCategory || ""}>
-                      <option value="">Select categoryâ€¦</option>
+                      <option value="">Select category…</option>
                       <option value="Retail">Retail</option>
                       <option value="Wholesale">Wholesale</option>
                       <option value="Food & Restaurant">Food &amp; Restaurant</option>
@@ -688,10 +689,10 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                       <option value="Other">Other</option>
                     </select>
                   </label>
-                  <label>Currency<select name="currency" defaultValue={data.settings.currency}>{CUR.map((c, i) => <option value={c[0]} key={`cur-${c[0]}-${i}`}>{c[2]} â€” {c[0]} ({c[1]})</option>)}</select></label>
+                  <label>Currency<select name="currency" defaultValue={data.settings.currency}>{CUR.map((c, i) => <option value={c[0]} key={`cur-${c[0]}-${i}`}>{c[2]} — {c[0]} ({c[1]})</option>)}</select></label>
                   <p className="hint">Currency changes apply to new receipts. Existing saved receipts retain their recorded currency.</p>
                   <label>Date format<select name="dateFormat" defaultValue={(data.settings as any).dateFormat || "DD/MM/YYYY"}><option value="DD/MM/YYYY">DD/MM/YYYY (Nigeria)</option><option value="MM/DD/YYYY">MM/DD/YYYY (US)</option></select></label>
-                  <button className="primary-btn wide" type="submit" disabled={busy}><Save size={17} /> {busy ? "Savingâ€¦" : "Save profile"}</button>
+                  <button className="primary-btn wide" type="submit" disabled={busy}><Save size={17} /> {busy ? "Saving…" : "Save profile"}</button>
                 </div>
 
                 <div style={{ display: settingsTab === "branding" ? "block" : "none" }}>
@@ -734,7 +735,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                     </div>
                   </div>
                   <p className="hint">Logo must be an image (PNG, JPG, WebP, SVG). Leave empty to show business initial in gold circle. PDF not supported.</p>
-                  <button className="primary-btn wide" type="submit" disabled={busy}><Save size={17} /> {busy ? "Savingâ€¦" : "Save branding"}</button>
+                  <button className="primary-btn wide" type="submit" disabled={busy}><Save size={17} /> {busy ? "Saving…" : "Save branding"}</button>
                 </div>
               </fieldset>
             </form>
@@ -764,15 +765,15 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                       Plan
                       <select value={selectedPlan} onChange={e => setSelectedPlan(e.target.value as PlanCode)} style={{ display: "block", width: "100%", padding: "8px 10px", marginTop: 6, borderRadius: 8, border: "1px solid #c5a059", background: "#fff", color: "#0f172a" }}>
                         <option value="MONTHLY">Individual Monthly {"\u2014"} {"\u20A6"}{monthlyPrice.toLocaleString()} (Available)</option>
-                        <option value="SIX_MONTH" disabled>6-Month â€” Coming soon</option>
-                        <option value="ONE_YEAR" disabled>1-Year â€” Coming soon</option>
+                        <option value="SIX_MONTH" disabled>6-Month — Coming soon</option>
+                        <option value="ONE_YEAR" disabled>1-Year — Coming soon</option>
                       </select>
                     </label>
-                    <div className="linko-payment-option"><span className="payment-option-icon">â†—</span><div><b>Secure online checkout</b><small>Card, transfer and USSD via Flutterwave</small></div><span className="linko-option-state">Connected</span></div>
-                    <div className="linko-payment-option"><span className="payment-option-icon">âœ“</span><div><b>Payment history</b><small>{lastReference ? `Last ref: ${lastReference}` : "Transaction references recorded by backend"}</small></div><span className="linko-option-state">Synced</span></div>
+                    <div className="linko-payment-option"><span className="payment-option-icon">↗</span><div><b>Secure online checkout</b><small>Card, transfer and USSD via Flutterwave</small></div><span className="linko-option-state">Connected</span></div>
+                    <div className="linko-payment-option"><span className="payment-option-icon">✓</span><div><b>Payment history</b><small>{lastReference ? `Last ref: ${lastReference}` : "Transaction references recorded by backend"}</small></div><span className="linko-option-state">Synced</span></div>
                   </div>
                   <button className="primary-btn wide" type="button" onClick={() => void handleRenew()} disabled={checkoutBusy || selectedPlan !== "MONTHLY"}>
-                    {checkoutBusy ? "Opening secure checkoutâ€¦" : `Renew subscription \u00B7 \u20A6${monthlyPrice.toLocaleString()}`}
+                    {checkoutBusy ? "Opening secure checkout…" : `Renew subscription \u00B7 \u20A6${monthlyPrice.toLocaleString()}`}
                   </button>
                   <button type="button" className="secondary-btn wide" style={{ marginTop: 10 }} onClick={openSubscriptionWhatsApp}>
                     <MessageCircle size={16} /> WhatsApp support for subscription
@@ -782,14 +783,14 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                 {myPayments.length > 0 && (
                   <details style={{ marginTop: 16 }}>
                     <summary style={{ cursor: "pointer", fontWeight: 700, padding: "10px 0", fontSize: 14, listStyle: "none" }}>
-                      â–¸ Payment history ({myPayments.length}) â€” tap to expand
+                      ▸ Payment history ({myPayments.length}) — tap to expand
                     </summary>
                     <div className="record-list" style={{ marginTop: 8 }}>
                       {myPayments.map((p: any) => (
                         <div className="record" key={p.id}>
                           <span className="avatar"><ReceiptText /></span>
                           <span className="record-main">
-                            <b>â‚¦{Number(p.amountNgn).toLocaleString()} · {p.plan}</b>
+                            <b>₦{Number(p.amountNgn).toLocaleString()} · {p.plan}</b>
                             <small>Ref: {p.reference}</small>
                             <small style={{ fontWeight: 700, color: p.status === "SUCCESSFUL" ? "#14532d" : p.status === "FAILED" ? "#991b1b" : "#92400e" }}>
                               {p.status}
@@ -818,7 +819,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                     </div>
                     <div style={{ fontSize: 13, padding: "8px 10px", borderRadius: 8, background: "#f8f6f0", border: "1px solid #e5e0d5" }}>
                       <b>Last export:</b> {backup.last}
-                      {backup.days !== null && backup.days >= 7 && (<div style={{ color: "#92400e", fontWeight: 700, marginTop: 4 }}>âš  Last export was {backup.days} days ago â€” export your data now.</div>)}
+                      {backup.days !== null && backup.days >= 7 && (<div style={{ color: "#92400e", fontWeight: 700, marginTop: 4 }}>⚠ Last export was {backup.days} days ago — export your data now.</div>)}
                       <button className="secondary-btn" type="button" style={{ marginTop: 8 }} onClick={exportBackup}><Save size={16} /> Export my data</button>
                       <p style={{ fontSize: 11, color: "#6b7280", marginTop: 6, marginBottom: 0 }}>Downloads a JSON file of your settings, customers and receipts. Store it safely.</p>
                     </div>
@@ -831,7 +832,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                       <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ marginRight: 12, textDecoration: "underline" }}>Privacy Policy</a>
                       <a href="/about" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>About LINKO RECEIPT</a>
                     </div>
-                    <div style={{ fontSize: 12, color: "#6b7280" }}>LINKO RECEIPT v{appVersion} · Â© {new Date().getFullYear()} LINKOCONCEPT LTD</div>
+                    <div style={{ fontSize: 12, color: "#6b7280" }}>LINKO RECEIPT v{appVersion} · © {new Date().getFullYear()} LINKOCONCEPT LTD</div>
                     <button className="secondary-btn" type="button" style={{ color: "#991b1b", borderColor: "#fca5a5" }} onClick={() => void handleDeleteAccount()}>Delete account</button>
                   </div>
                 </div>
@@ -841,7 +842,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                   <small>Changes apply immediately and remain saved on this device.</small>
                 </div>
                 <div className="security-note">
-                  <span>ðŸ”’</span>
+                  <span>🔒</span>
                   <div><b>Your business records matter.</b><small>Records are synced with the cloud backend when online and cached locally on this device for offline continuity.</small></div>
                 </div>
               </>
@@ -862,7 +863,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                 .slice().reverse()
                 .map((raw, i) => {
                   const r = normaliseReceipt(raw);
-                  const sym = r.currencySymbol || (r.currency === "NGN" ? "â‚¦" : CUR.find(c => c[0] === r.currency)?.[1] || symbol);
+                  const sym = r.currencySymbol || (r.currency === "NGN" ? "₦" : CUR.find(c => c[0] === r.currency)?.[1] || symbol);
                   const isPending = r.syncStatus === "PENDING_SYNC";
                   return (
                     <div className="receipt-record" key={`bk-${r.id || i}-${i}`}>
@@ -880,7 +881,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                       <div className="receipt-record-footer">
                         <span>Paid {money(r.amountPaid, sym)} · Balance {money(r.balance || 0, sym)}</span>
                         {(r.balance || 0) > 0 && !isReadOnly && !isPending && (
-                          <button className="add-payment-btn" onClick={() => { setPaymentReceiptId(r.id); setPaymentAmount(""); }}>ï¼‹ Add payment</button>
+                          <button className="add-payment-btn" onClick={() => { setPaymentReceiptId(r.id); setPaymentAmount(""); }}>＋ Add payment</button>
                         )}
                       </div>
                       {(r.payments || []).length > 0 && (
@@ -916,7 +917,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                 return (
                   <>
                     <p className="eyebrow transaction-print-eyebrow">OFFICIAL RECEIPT · TRANSACTION DETAILS</p>
-                    {isPending && (<div style={{ margin: "0 0 10px", padding: "6px 10px", borderRadius: 8, background: "#fef3c7", color: "#92400e", fontSize: 12, fontWeight: 700 }}>PENDING SYNC â€” will sync to cloud when online</div>)}
+                    {isPending && (<div style={{ margin: "0 0 10px", padding: "6px 10px", borderRadius: 8, background: "#fef3c7", color: "#92400e", fontSize: 12, fontWeight: 700 }}>PENDING SYNC — will sync to cloud when online</div>)}
                     <h2 className="transaction-business-name">{r.businessName}</h2>
                     <p className="transaction-business-phone">{r.businessPhone}</p>
                     <h2 id="transaction-detail-title">{r.number}</h2>
@@ -959,7 +960,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                       </div>
                     )) : <p className="empty-inline">No payments recorded yet.</p>}
                     {(r.balance || 0) > 0 && !isReadOnly && !isPending && (
-                      <button className="primary-btn wide" onClick={() => { setSelectedReceiptId(null); setPaymentReceiptId(r.id); setPaymentAmount(""); }}>ï¼‹ Add payment</button>
+                      <button className="primary-btn wide" onClick={() => { setSelectedReceiptId(null); setPaymentReceiptId(r.id); setPaymentAmount(""); }}>＋ Add payment</button>
                     )}
                   </>
                 );
@@ -987,7 +988,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                     <label>Note <span className="optional-label">Optional</span><input value={paymentNote} onChange={e => setPaymentNote(e.target.value)} placeholder="e.g. Transfer reference" /></label>
                     <div className="modal-actions">
                       <button className="secondary-btn" onClick={() => setPaymentReceiptId(null)}>Cancel</button>
-                      <button className="primary-btn" onClick={() => void addPayment()} disabled={busy}><Save size={16} /> {busy ? "Savingâ€¦" : "Save payment"}</button>
+                      <button className="primary-btn" onClick={() => void addPayment()} disabled={busy}><Save size={16} /> {busy ? "Saving…" : "Save payment"}</button>
                     </div>
                   </>
                 );
@@ -1013,7 +1014,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
         <footer className="footer">
           {panel === "home" ? (
             <div className="home-advert-banner" style={{ background: "#14233d", color: "#f5e6c8", border: "1px solid #c5a059", borderRadius: 16, padding: "18px 20px", marginBottom: 14, textAlign: "center" }}>
-              <p style={{ margin: 0, fontWeight: 700, letterSpacing: 0.4 }}>LINKO RECEIPT â€” Built with intention.</p>
+              <p style={{ margin: 0, fontWeight: 700, letterSpacing: 0.4 }}>LINKO RECEIPT — Built with intention.</p>
               <p style={{ margin: "6px 0 0", fontSize: 13, opacity: 0.92 }}>Simple to use, powerful technology behind. Clear records. Better business.</p>
             </div>
           ) : (!isReadOnly && panel !== "settings") ? (
@@ -1023,7 +1024,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
             </div>
           ) : null}
           <p><b>LINKO - RECEIPT</b> · Made in Nigeria but Trusted Globally</p>
-          <small>Â© {new Date().getFullYear()} LINKOCONCEPT LTD. All rights reserved.</small>
+          <small>© {new Date().getFullYear()} LINKOCONCEPT LTD. All rights reserved.</small>
         </footer>
       </main>
     </LanguageText>

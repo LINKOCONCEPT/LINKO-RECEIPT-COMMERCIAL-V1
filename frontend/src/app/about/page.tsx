@@ -42,7 +42,7 @@ export default function AboutPage() {
             <li>Business tools designed to support organised operations</li>
           </ul>
           <p style={{ color: "#6b7280", fontSize: 13, margin: 0 }}>
-            Available features depend on the userâ€™s subscription and the version of the platform.
+            Available features depend on the user’s subscription and the version of the platform.
           </p>
         </section>
 
@@ -88,10 +88,10 @@ export default function AboutPage() {
 
         <hr style={{ border: "none", borderTop: "1px solid #e5e0d5", margin: "24px 0 16px" }} />
         <p style={{ color: "#0b1f3a", fontSize: 13, fontWeight: 700, textAlign: "center", margin: "0 0 4px" }}>
-          LINKO RECEIPT â€” Built to last.
+          LINKO RECEIPT — Built to last.
         </p>
         <p style={{ color: "#6b7280", fontSize: 12, textAlign: "center", margin: 0 }}>
-          LINKOCONCEPT LTD â€” Built with intention, structured with discipline, and designed to last.
+          LINKOCONCEPT LTD — Built with intention, structured with discipline, and designed to last.
         </p>
       </div>
     </main>

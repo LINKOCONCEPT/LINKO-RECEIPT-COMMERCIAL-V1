@@ -29,7 +29,7 @@ const SECTIONS: { heading: string; body: string[] }[] = [
   {
     heading: "4. Subscription and Pricing",
     body: [
-      "The LINKO RECEIPT V1 monthly subscription price is: â‚¦1,670 per month.",
+      "The LINKO RECEIPT V1 monthly subscription price is: ₦1,670 per month.",
       "Subscription payments are made manually through the available Flutterwave payment channel.",
       "A subscription must be successfully verified before the corresponding paid access is activated or renewed.",
       "LINKOCONCEPT LTD may introduce additional plans, features or pricing in the future. Any applicable changes will be communicated before they take effect for affected users.",
@@ -63,7 +63,7 @@ const SECTIONS: { heading: string; body: string[] }[] = [
     body: [
       "V1 uses manual subscription renewal.",
       "Users are responsible for initiating their renewal payment through Flutterwave.",
-      "LINKO RECEIPT does not automatically debit a userâ€™s card or bank account for subscription renewal under V1.",
+      "LINKO RECEIPT does not automatically debit a user’s card or bank account for subscription renewal under V1.",
       "A payment screenshot, transfer notification or browser redirect alone does not establish successful payment. Subscription activation or renewal depends on payment verification by the platform.",
       "Where a payment is unsuccessful, pending or cannot be verified, the subscription will not be treated as successfully renewed until the issue is resolved.",
     ],
@@ -110,7 +110,7 @@ export default function TermsPage() {
         ))}
         <hr style={{ border: "none", borderTop: "1px solid #e5e0d5", margin: "24px 0 16px" }} />
         <p style={{ color: "#6b7280", fontSize: 12, textAlign: "center" }}>
-          LINKOCONCEPT LTD â€” Built with intention, structured with discipline, and designed to last.
+          LINKOCONCEPT LTD — Built with intention, structured with discipline, and designed to last.
         </p>
       </div>
     </main>

@@ -1,4 +1,4 @@
-/* LINKO RECEIPT service worker v10.
+/* LINKO RECEIPT service worker v12.
    - Cache public assets (safe).
    - NEVER cache API responses or user data.
    - For authenticated page navigations: network-first, and if offline, return a
@@ -7,8 +7,8 @@
      only allows opening the UI offline.
 */
 const CACHE_PREFIX = 'linko-receipt-';
-const CACHE_NAME = `${CACHE_PREFIX}public-assets-v10`;
-const SHELL_CACHE = `${CACHE_PREFIX}app-shell-v10`;
+const CACHE_NAME = `${CACHE_PREFIX}public-assets-v12`;
+const SHELL_CACHE = `${CACHE_PREFIX}app-shell-v12`;
 
 const PUBLIC_ASSETS = [
   '/offline.html',
