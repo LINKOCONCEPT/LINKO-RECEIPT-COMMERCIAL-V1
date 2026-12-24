@@ -71,6 +71,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
   const [customersExpanded, setCustomersExpanded] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<PlanCode>("MONTHLY");
   const [myPayments, setMyPayments] = useState<any[]>([]);
+  const [paymentSearch, setPaymentSearch] = useState("");
   const [liveCountdown, setLiveCountdown] = useState<string>("");
 
   const subStatus = subscription?.status || "LOADING";
@@ -785,8 +786,11 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                     <summary style={{ cursor: "pointer", fontWeight: 700, padding: "10px 0", fontSize: 14, listStyle: "none" }}>
                       ▸ Payment history ({myPayments.length}) — tap to expand
                     </summary>
+                    <div style={{ marginTop: 8, marginBottom: 8 }}>
+                      <input type="text" value={paymentSearch} onChange={e => setPaymentSearch(e.target.value)} placeholder="Search reference, status, amount, plan..." style={{ width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid #e5e0d5", fontSize: 14 }} />
+                    </div>
                     <div className="record-list" style={{ marginTop: 8 }}>
-                      {myPayments.map((p: any) => (
+                      {myPayments.filter((p: any) => { const q = paymentSearch.toLowerCase().trim(); if (!q) return true; return String(p.reference||"").toLowerCase().includes(q) || String(p.status||"").toLowerCase().includes(q) || String(p.amountNgn||"").includes(q) || String(p.plan||"").toLowerCase().includes(q); }).map((p: any) => (
                         <div className="record" key={p.id}>
                           <span className="avatar"><ReceiptText /></span>
                           <span className="record-main">
