@@ -393,15 +393,15 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
     if (pending > 0) {
       if (!window.confirm(`${pending} receipt(s) are saved offline and waiting to sync. Clearing local data will lose them permanently. Continue?`)) return;
     } else {
-      if (!window.confirm("Clear local cached data on this device? You will need to sign in again.")) return;
+      if (!window.confirm("Clear local cached data on this device? Any unsynced offline data may be lost permanently. You will be signed out and must log in again. Continue?")) return;
     }
     try {
       Object.keys(localStorage).forEach(k => {
         if (k.startsWith("linko-") && k !== "linko-receipt-language") localStorage.removeItem(k);
       });
     } catch {}
-    setNotice("Local cache cleared.");
-    setTimeout(() => window.location.reload(), 800);
+    clearSession();
+    window.location.replace("/login");
   }
 
   async function handleDeleteAccount() {
@@ -814,7 +814,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                   <div style={{ display: "grid", gap: 10 }}>
                     <div style={{ fontSize: 13 }}>
                       <b>Notifications:</b>{" "}
-                      <input type="checkbox" defaultChecked={(typeof window !== "undefined" && localStorage.getItem("linko-notifications") !== "0")} onChange={e => { try { localStorage.setItem("linko-notifications", e.target.checked ? "1" : "0"); } catch {} }} />{" "}
+                      <input type="checkbox" style={{ width: 16, height: 16, flexShrink: 0, accentColor: "#0b1f3a" }} defaultChecked={(typeof window !== "undefined" && localStorage.getItem("linko-notifications") !== "0")} onChange={e => { try { localStorage.setItem("linko-notifications", e.target.checked ? "1" : "0"); } catch {} }} />{" "}
                       Enable renewal &amp; offline notifications
                     </div>
                     <div style={{ fontSize: 13, padding: "8px 10px", borderRadius: 8, background: "#f8f6f0", border: "1px solid #e5e0d5" }}>

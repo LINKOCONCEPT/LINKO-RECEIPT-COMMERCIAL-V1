@@ -14,12 +14,29 @@ import platformRoutes from './modules/platform/platform.routes.js';
 const app = express();
 
 app.use(helmet());
+const allowedOrigins = [
+  'http://localhost:3000',
+  'http://localhost:3001',
+  process.env.FRONTEND_URL,
+  'https://linko-receipt-commercial-v1.vercel.app',
+].filter(Boolean) as string[];
+
 app.use(cors({
-  origin: [
-    'http://localhost:3000',
-    'http://localhost:3001',
-    process.env.FRONTEND_URL || 'http://localhost:3001'
-  ],
+  origin: (origin, callback) => {
+    // Allow requests with no origin (mobile apps, Postman, curl)
+    if (!origin) return callback(null, true);
+
+    // Exact match to production/configured origins
+    if (allowedOrigins.includes(origin)) return callback(null, true);
+
+    // Allow Vercel preview URLs for this project
+    if (/^https:\/\/linko-receipt-commercial-v1-[a-z0-9]+-linko9\.vercel\.app$/.test(origin)) {
+      return callback(null, true);
+    }
+
+    // Block everything else
+    callback(new Error('Not allowed by CORS'));
+  },
   credentials: true
 }));
 app.use(express.json({ limit: '10mb' }));

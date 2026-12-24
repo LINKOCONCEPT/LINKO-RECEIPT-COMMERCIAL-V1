@@ -212,3 +212,16 @@
   /* Slightly larger tap targets on phone */
   .auth-submit, .primary-btn, .secondary-btn { min-height: 44px; padding-top: 12px; padding-bottom: 12px; }
 }
+
+
+/* V1 mobile bigger fonts */
+@media (max-width: 640px) {
+  body { font-size: 16px; line-height: 1.6; }
+  label, button, input, select, textarea { font-size: 16px; }
+}
+
+/* Signup / auth compact vertical rhythm on phone */
+@media (max-width: 640px) {
+  .auth-shell { padding-top: 12px; padding-bottom: 12px; }
+  .auth-card { padding-top: 16px; padding-bottom: 16px; }
+}
