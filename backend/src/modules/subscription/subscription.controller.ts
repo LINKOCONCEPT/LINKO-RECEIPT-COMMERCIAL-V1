@@ -91,6 +91,12 @@ export const initCheckout = async (req: Request, res: Response) => {
 // Zero-Trust Verified Webhook
 export const flutterwaveWebhook = async (req: Request, res: Response) => {
   try {
+    console.log('[WEBHOOK HIT]', {
+  hasHeader: !!req.headers['verif-hash'],
+  sigMatches: req.headers['verif-hash'] === FLW_WEBHOOK_HASH,
+  txRef: req.body?.data?.tx_ref,
+  txId: req.body?.data?.id,
+});
     const signature = req.headers['verif-hash'];
     if (!FLW_WEBHOOK_HASH || !signature || signature !== FLW_WEBHOOK_HASH) {
       return res.status(401).json({ error: 'Invalid webhook signature' });
