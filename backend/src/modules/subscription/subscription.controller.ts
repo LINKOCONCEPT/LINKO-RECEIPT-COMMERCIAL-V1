@@ -1,4 +1,4 @@
-﻿import { Request, Response } from 'express';
+import { Request, Response } from 'express';
 import crypto from 'crypto';
 import { prisma } from '../../lib/prisma.js';
 import { getOrCreatePlatformConfig, getSubscriptionState } from './subscription.service.js';
@@ -91,12 +91,13 @@ export const initCheckout = async (req: Request, res: Response) => {
 // Zero-Trust Verified Webhook
 export const flutterwaveWebhook = async (req: Request, res: Response) => {
   try {
-    console.log('[WEBHOOK HIT]', {
-  hasHeader: !!req.headers['verif-hash'],
-  sigMatches: req.headers['verif-hash'] === FLW_WEBHOOK_HASH,
-  txRef: req.body?.data?.tx_ref,
-  txId: req.body?.data?.id,
-});
+    console.log('[WH HIT]', {
+      hasSig: !!req.headers['verif-hash'],
+      txId: req.body?.data?.id,
+      txRef: req.body?.data?.tx_ref,
+      event: req.body?.event ?? req.body?.['event.type'] ?? null,
+    });
+
     const signature = req.headers['verif-hash'];
     if (!FLW_WEBHOOK_HASH || !signature || signature !== FLW_WEBHOOK_HASH) {
       return res.status(401).json({ error: 'Invalid webhook signature' });
@@ -107,29 +108,48 @@ export const flutterwaveWebhook = async (req: Request, res: Response) => {
     const txRef = payload?.data?.tx_ref;
 
     if (!txId || !txRef) {
+      console.log('[WH 400] missing details', {
+        txId: payload?.data?.id,
+        txRef: payload?.data?.tx_ref,
+      });
       return res.status(400).json({ error: 'Missing transaction details' });
     }
 
     // Verify directly with Flutterwave API (Zero-Trust)
-    const verifyRes = await fetch(`https://api.flutterwave.com/v3/transactions/${txId}/verify`, {
-      headers: { Authorization: `Bearer ${FLW_SECRET_KEY}` }
-    });
+    const verifyRes = await fetch(
+      `https://api.flutterwave.com/v3/transactions/${txId}/verify`,
+      { headers: { Authorization: `Bearer ${FLW_SECRET_KEY}` } }
+    );
     const verifyData: any = await verifyRes.json();
 
-    if (!verifyRes.ok || verifyData.status !== 'success' || verifyData.data.status !== 'successful') {
+    if (!verifyRes.ok || verifyData.status !== 'success' || verifyData.data?.status !== 'successful') {
+      console.log('[WH 400] verify failed', {
+        verifyHttpStatus: verifyRes.status,
+        flwStatus: verifyData?.status,
+        flwDataStatus: verifyData?.data?.status,
+      });
       return res.status(400).json({ error: 'Payment verification failed' });
     }
 
     const verified = verifyData.data;
-    const payment = await prisma.subscriptionPayment.findUnique({ where: { reference: txRef } });
-    if (!payment) return res.status(404).json({ error: 'Unknown subscription reference' });
+    const payment = await prisma.subscriptionPayment.findUnique({
+      where: { reference: txRef },
+    });
+    if (!payment) {
+      return res.status(404).json({ error: 'Unknown subscription reference' });
+    }
 
-    // Verify amount, currency and reference
     if (
       Number(verified.amount) < Number(payment.amount) ||
       verified.currency !== payment.currency ||
       verified.tx_ref !== payment.reference
     ) {
+      console.log('[WH 400] mismatch', {
+        verifiedAmount: verified.amount,
+        verifiedCurrency: verified.currency,
+        expectedAmount: payment.amount,
+        expectedCurrency: payment.currency,
+      });
       return res.status(400).json({ error: 'Amount/currency/reference mismatch' });
     }
 
@@ -144,39 +164,54 @@ export const flutterwaveWebhook = async (req: Request, res: Response) => {
         data: {
           status: 'SUCCESSFUL',
           flutterwaveId: String(verified.id),
-          paidAt: new Date()
-        }
+          paidAt: new Date(),
+        },
       });
 
-      const business = await tx.business.findUnique({ where: { id: payment.businessId } });
-      const now = new Date();
-      const baseDate =
-        business?.subscriptionEndDate && business.subscriptionEndDate > now
-          ? business.subscriptionEndDate
-          : now;
-      const newEnd = new Date(baseDate.getTime() + 30 * 24 * 60 * 60 * 1000);
-
-      await tx.business.update({
+      const business = await tx.business.findUnique({
         where: { id: payment.businessId },
-        data: {
-          subscriptionStatus: 'ACTIVE',
-          subscriptionEndDate: newEnd,
-          gracePeriodEndsAt: null
-        }
       });
 
-      await tx.auditLog.create({
-        data: {
-          businessId: payment.businessId,
-          action: 'subscription.payment_verified',
-          entityType: 'SubscriptionPayment',
-          entityId: payment.id
+      if (business) {
+        const now = new Date();
+        const currentEnd = business.subscriptionEndDate
+          ? new Date(business.subscriptionEndDate)
+          : null;
+        const base = currentEnd && currentEnd > now ? currentEnd : now;
+        const newEnd = new Date(base);
+
+        if (payment.plan === 'YEARLY') {
+          newEnd.setFullYear(newEnd.getFullYear() + 1);
+        } else {
+          newEnd.setMonth(newEnd.getMonth() + 1);
         }
-      });
+
+        await tx.business.update({
+          where: { id: business.id },
+          data: {
+            subscriptionStatus: 'ACTIVE',
+            subscriptionEndDate: newEnd,
+            gracePeriodEndsAt: null,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            businessId: business.id,
+            action: 'subscription.payment.success',
+            entityType: 'SubscriptionPayment',
+            entityId: payment.id,
+          },
+        });
+      }
     });
 
     res.status(200).json({ message: 'Webhook verified and subscription activated' });
   } catch (error: any) {
+    console.error('[WH 500]', {
+      message: error?.message,
+      code: error?.code,
+    });
     res.status(500).json({ error: error.message });
   }
 };
