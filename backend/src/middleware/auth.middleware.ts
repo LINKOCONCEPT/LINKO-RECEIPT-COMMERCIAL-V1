@@ -23,3 +23,14 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
     return res.status(401).json({ error: 'Unauthorized: Invalid token' });
   }
 };
+
+export const requirePlatformAdmin = (req: any, res: any, next: any) => {
+  const user = req.user;
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  if (!user.isPlatformAdmin) {
+    return res.status(403).json({ error: 'Forbidden — platform admin only' });
+  }
+  next();
+};
