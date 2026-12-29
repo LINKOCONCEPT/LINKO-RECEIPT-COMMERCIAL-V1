@@ -90,12 +90,14 @@ model User {
   role         Role       @default(OWNER)
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
+  isPlatformAdmin Boolean @default(false)
 
   sessions     Session[]
   receiptsIssued Receipt[] @relation("IssuedReceipts")
 
   @@index([businessId])
   hasUsedTrial          Boolean   @default(false)
+  @@index([isPlatformAdmin])
 }
 
 model Session {
