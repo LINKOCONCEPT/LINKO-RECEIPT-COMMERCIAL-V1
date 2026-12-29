@@ -1,8 +1,9 @@
-﻿import 'dotenv/config';
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import authRoutes from './modules/auth.routes.js';
+import passwordResetRoutes from './modules/password-reset.routes.js';
 import receiptRoutes from './modules/receipt/receipt.routes.js';
 import waitlistRoutes from './modules/waitlist/waitlist.routes.js';
 import customerRoutes from './modules/customer/customer.routes.js';
@@ -46,6 +47,7 @@ app.get('/health', (req, res) => {
   res.status(200).json({ status: 'ok', message: 'Linko Trailer Engine is Running' });
 });
 
+app.use('/api/auth', passwordResetRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/receipts', receiptRoutes);
 app.use('/api/waitlist', waitlistRoutes);
