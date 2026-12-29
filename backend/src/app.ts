@@ -17,10 +17,11 @@ app.use(helmet());
 const allowedOrigins = [
   'http://localhost:3000',
   'http://localhost:3001',
-  process.env.FRONTEND_URL,
   'https://linko-receipt-commercial-v1.vercel.app',
+  'https://linkoreceipt.com.ng',
+  'https://www.linkoreceipt.com.ng',
+  process.env.FRONTEND_URL,
 ].filter(Boolean) as string[];
-
 app.use(cors({
   origin: (origin, callback) => {
     // Allow requests with no origin (mobile apps, Postman, curl)
