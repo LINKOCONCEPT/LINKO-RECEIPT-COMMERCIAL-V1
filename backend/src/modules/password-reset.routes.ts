@@ -2,9 +2,9 @@ import { Router } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { writeAudit } from '../lib/audit-log.js';
-
 const router = Router();
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
@@ -89,7 +89,7 @@ router.post('/reset-password', async (req, res) => {
     const passwordHash = await bcrypt.hash(password, 10);
     const now = new Date();
 
-    const user = await prisma.$transaction(async (tx) => {
+    const user = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const u = await tx.user.update({
         where: { id: tokenRow.userId },
         data: { passwordHash, isActive: true },

@@ -64,6 +64,7 @@ model Business {
   phone               String
   email               String?
   address             String?
+  state String?
   cacNumber           String?
   logoUrl             String?
   defaultCurrency     String    @default("NGN")
