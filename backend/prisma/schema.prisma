@@ -38,26 +38,51 @@ enum SubscriptionStatus {
   READ_ONLY
 }
 
+enum PlatformRole {
+  NONE
+  PLATFORM_OWNER
+  PLATFORM_SUPPORT
+}
+
+enum RefundStatus {
+  NONE
+  REFUND_PENDING
+  REFUND_FAILED
+  REFUNDED
+  PARTIAL
+}
+
+enum AuditResult {
+  SUCCESS
+  FAILED
+  DENIED
+}
+
 model Business {
-  id              String   @id @default(uuid())
-  name            String
-  phone           String
-  email           String?
-  address         String?
-  cacNumber       String?
-  logoUrl         String?
-  defaultCurrency String   @default("NGN")
-  dateFormat      String   @default("DD/MM/YYYY")
-  vatPercentage Decimal   @default(0) @db.Decimal(5,2)
-  paperSize     String    @default("80mm")
-  footerMessage String?
-  signatureText String?
-  
+  id                  String    @id @default(uuid())
+  name                String
+  phone               String
+  email               String?
+  address             String?
+  cacNumber           String?
+  logoUrl             String?
+  defaultCurrency     String    @default("NGN")
+  dateFormat          String    @default("DD/MM/YYYY")
+  vatPercentage       Decimal   @default(0) @db.Decimal(5, 2)
+  paperSize           String    @default("80mm")
+  footerMessage       String?
+  signatureText       String?
+  environment         String    @default("live")
+  suspendedAt         DateTime?
+  suspendedBy         String?
+  suspensionReason    String?
+  suspensionStartedAt DateTime?
+
   // Bank Details
   bankName        String?
   accountNumber   String?
   accountName     String?
-  showBankDetails Boolean  @default(false)
+  showBankDetails Boolean @default(false)
 
   // Subscription & Receipt Settings
   subscriptionStatus  SubscriptionStatus @default(ACTIVE)
@@ -65,38 +90,46 @@ model Business {
   receiptPrefix       String             @default("LR")
   receiptCounter      Int                @default(0) // For fast, unique receipt numbers
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  users           User[]
-  customers       Customer[]
-  receipts        Receipt[]
-  auditLogs       AuditLog[]
-  trialEndsAt           DateTime?
-  gracePeriodEndsAt     DateTime?
-  subscriptionPayments  SubscriptionPayment[]
-  businessCategory String?
+  users                User[]
+  customers            Customer[]
+  receipts             Receipt[]
+  auditLogs            AuditLog[]
+  trialEndsAt          DateTime?
+  gracePeriodEndsAt    DateTime?
+  subscriptionPayments SubscriptionPayment[]
+  businessCategory     String?
+
+  @@index([environment])
 }
 
 model User {
-  id           String     @id @default(uuid())
-  email        String     @unique
-  passwordHash String
-  name         String?
-  phone        String?
-  isActive     Boolean    @default(true) // For blocking staff
-  businessId   String
-  business     Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  role         Role       @default(OWNER)
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
-  isPlatformAdmin Boolean @default(false)
+  id                  String               @id @default(uuid())
+  email               String               @unique
+  passwordHash        String
+  name                String?
+  phone               String?
+  isActive            Boolean              @default(true) // For blocking staff
+  businessId          String
+  business            Business             @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  role                Role                 @default(OWNER)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  isPlatformAdmin     Boolean              @default(false)
+  platformRole        PlatformRole         @default(NONE)
+  emailVerified       Boolean              @default(false)
+  emailVerifiedAt     DateTime?
+  lastLoginAt         DateTime?
+  passwordResetTokens PasswordResetToken[]
 
-  sessions     Session[]
+  sessions       Session[]
   receiptsIssued Receipt[] @relation("IssuedReceipts")
+  hasUsedTrial   Boolean   @default(false)
 
+  @@index([platformRole])
   @@index([businessId])
-  hasUsedTrial          Boolean   @default(false)
   @@index([isPlatformAdmin])
 }
 
@@ -113,126 +146,164 @@ model Session {
 }
 
 model Customer {
-  id            String   @id @default(uuid())
-  businessId    String
-  business      Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  name          String
-  phone         String?
-  address       String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id         String   @id @default(uuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name       String
+  phone      String?
+  address    String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  receipts      Receipt[]
+  receipts Receipt[]
 
   @@unique([businessId, phone])
   @@index([businessId, name])
 }
 
 model Receipt {
-  id             String        @id @default(uuid())
-  receiptNumber  String        // e.g., LR-0001
+  id             String    @id @default(uuid())
+  receiptNumber  String // e.g., LR-0001
   idempotencyKey String?
   businessId     String
-  business       Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  business       Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
   customerId     String?
-  customer       Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  
-  category       String
-  currency       String        @default("NGN")
-  
-  subtotal       Decimal       @db.Decimal(12, 2)
-  discount       Decimal       @default(0) @db.Decimal(12, 2)
-  discountType   String        @default("FLAT")
-  tax            Decimal       @default(0) @db.Decimal(12, 2)
-  total          Decimal       @db.Decimal(12, 2)
-  
-  amountPaid     Decimal       @default(0) @db.Decimal(12, 2)
-  balance        Decimal       @default(0) @db.Decimal(12, 2)
-  status         ReceiptStatus @default(UNPAID)
-  
+  customer       Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  category String
+  currency String @default("NGN")
+
+  subtotal     Decimal @db.Decimal(12, 2)
+  discount     Decimal @default(0) @db.Decimal(12, 2)
+  discountType String  @default("FLAT")
+  tax          Decimal @default(0) @db.Decimal(12, 2)
+  total        Decimal @db.Decimal(12, 2)
+
+  amountPaid Decimal       @default(0) @db.Decimal(12, 2)
+  balance    Decimal       @default(0) @db.Decimal(12, 2)
+  status     ReceiptStatus @default(UNPAID)
+
   balanceDueDate DateTime?
   notes          String?
   issuedById     String?
-  issuedBy       User?         @relation("IssuedReceipts", fields: [issuedById], references: [id], onDelete: SetNull)
+  issuedBy       User?     @relation("IssuedReceipts", fields: [issuedById], references: [id], onDelete: SetNull)
 
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
-  deletedAt      DateTime?     // Soft delete
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime? // Soft delete
 
-  items          ReceiptItem[]
-  transactions   PaymentTransaction[]
+  items        ReceiptItem[]
+  transactions PaymentTransaction[]
 
   @@unique([businessId, receiptNumber])
+  @@unique([businessId, idempotencyKey])
   @@index([businessId, createdAt])
   @@index([businessId, status])
   @@index([customerId])
-  @@unique([businessId, idempotencyKey])
 }
 
 model ReceiptItem {
-  id          String   @id @default(uuid())
+  id          String  @id @default(uuid())
   receiptId   String
-  receipt     Receipt  @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  receipt     Receipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
   description String
-  quantity    Int      @default(1)
-  unitPrice   Decimal  @db.Decimal(12, 2)
-  total       Decimal  @db.Decimal(12, 2)
+  quantity    Int     @default(1)
+  unitPrice   Decimal @db.Decimal(12, 2)
+  total       Decimal @db.Decimal(12, 2)
 }
 
 model PaymentTransaction {
-  id          String        @id @default(uuid())
-  receiptId   String
-  receipt     Receipt       @relation(fields: [receiptId], references: [id], onDelete: Cascade)
-  amount      Decimal       @db.Decimal(12, 2)
-  method      PaymentMethod
-  reference   String?       // For Monnify/Bank Transfer reference
-  notes       String?
-  createdAt   DateTime      @default(now())
+  id        String        @id @default(uuid())
+  receiptId String
+  receipt   Receipt       @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  amount    Decimal       @db.Decimal(12, 2)
+  method    PaymentMethod
+  reference String? // For Monnify/Bank Transfer reference
+  notes     String?
+  createdAt DateTime      @default(now())
 }
 
 model AuditLog {
-  id          String   @id @default(uuid())
-  businessId  String
-  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  actorId     String?
-  action      String
-  entityType  String
-  entityId    String?
-  ipAddress   String?
-  businessCategory String?
-  createdAt   DateTime @default(now())
+  id                 String      @id @default(uuid())
+  businessId         String?
+  business           Business?   @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  actorId            String?
+  actorEmailSnapshot String?
+  action             String
+  entityType         String
+  entityId           String?
+  ipAddress          String?
+  userAgent          String?
+  requestId          String?
+  businessCategory   String?
+  reason             String?
+  before             Json?
+  after              Json?
+  metadata           Json?
+  result             AuditResult @default(SUCCESS)
+  createdAt          DateTime    @default(now())
 
   @@index([businessId, createdAt])
+  @@index([action, createdAt])
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
 }
 
 model Waitlist {
-  id            String   @id @default(uuid())
-  name          String
-  email         String   @unique
-  phone         String
-  businessName  String?
-  createdAt     DateTime @default(now())
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  phone        String
+  businessName String?
+  createdAt    DateTime @default(now())
 }
-model SubscriptionPayment {
-  id            String   @id @default(uuid())
-  businessId    String
-  business      Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  amount        Decimal  @db.Decimal(12, 2)
-  currency      String   @default("NGN")
-  reference     String   @unique
-  flutterwaveId String?
-  status        String   @default("PENDING")
-  plan          String   @default("MONTHLY")
-  paidAt        DateTime?
-  createdAt     DateTime @default(now())
 
+model SubscriptionPayment {
+  id                     String       @id @default(uuid())
+  businessId             String
+  business               Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  amount                 Decimal      @db.Decimal(12, 2)
+  currency               String       @default("NGN")
+  reference              String       @unique
+  flutterwaveId          String?
+  status                 String       @default("PENDING")
+  plan                   String       @default("MONTHLY")
+  paidAt                 DateTime?
+  createdAt              DateTime     @default(now())
+  environment            String       @default("live")
+  refundStatus           RefundStatus @default(NONE)
+  refundReference        String?
+  refundedAmount         Decimal?     @db.Decimal(12, 2)
+  refundReason           String?
+  refundedBy             String?
+  refundedAt             DateTime?
+  refundIdempotencyKey   String?
+  planDurationMonths     Int?
+  agentIdSnapshot        String?
+  commissionRateSnapshot Decimal?     @db.Decimal(5, 2)
+
+  @@index([refundStatus])
+  @@index([environment])
   @@index([businessId, createdAt])
 }
 
 model PlatformConfig {
-  id                  String   @id @default("GLOBAL")
-  maxSubscribers      Int      @default(5)
-  isRegistrationOpen  Boolean  @default(true)
-  monthlyPriceNgn     Decimal  @default(1670) @db.Decimal(12, 2)
-  updatedAt           DateTime @updatedAt
+  id                 String   @id @default("GLOBAL")
+  maxSubscribers     Int      @default(5)
+  isRegistrationOpen Boolean  @default(true)
+  monthlyPriceNgn    Decimal  @default(1670) @db.Decimal(12, 2)
+  updatedAt          DateTime @updatedAt
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }
