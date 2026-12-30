@@ -46,7 +46,7 @@ export async function requirePlatformAccess(req: any, res: Response, next: NextF
     req.platformRole = role;
     await ensureActorEmail(req);
     next();
-  } catch (e) {
+  } catch {
     return res.status(500).json({ error: 'Platform authorization failed' });
   }
 }
@@ -61,7 +61,7 @@ export async function requirePlatformOwner(req: any, res: Response, next: NextFu
     req.platformRole = role;
     await ensureActorEmail(req);
     next();
-  } catch (e) {
+  } catch {
     return res.status(500).json({ error: 'Platform authorization failed' });
   }
 }

@@ -1,17 +1,22 @@
-﻿const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
+﻿const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000').replace(/\/+$/, '');
 
-export interface UserSession { id: string; email: string; role: string; businessId: string; }
+export interface UserSession {
+  id: string;
+  email: string;
+  role: string;
+  businessId: string;
+}
 
 const TOKEN_KEY = 'linko_access_token';
 const REFRESH_KEY = 'linko_refresh_token';
 const USER_KEY = 'linko_user';
 const LAST_ACTIVITY_KEY = 'linko_last_activity';
 
-export function saveSession(accessToken: string, refreshToken: string, user: UserSession) {
+export function saveSession(accessToken: string, refreshToken: string | undefined, user: UserSession | null | undefined) {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(TOKEN_KEY, accessToken);
-  localStorage.setItem(REFRESH_KEY, refreshToken);
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
+  localStorage.setItem(TOKEN_KEY, accessToken || '');
+  localStorage.setItem(REFRESH_KEY, refreshToken || '');
+  localStorage.setItem(USER_KEY, JSON.stringify(user || null));
   localStorage.setItem(LAST_ACTIVITY_KEY, Date.now().toString());
 }
 
@@ -53,7 +58,17 @@ function isAuthFailure(status: number, message: string) {
   return status === 401 || msg.includes('invalid token') || msg.includes('unauthorized');
 }
 
-async function apiRequest<T = any>(path: string, options: RequestInit = {}, wakeRetries = 3): Promise<T> {
+function isAuthEndpoint(path: string) {
+  return (
+    path.startsWith('/api/auth/login') ||
+    path.startsWith('/api/auth/register') ||
+    path.startsWith('/api/auth/forgot-password') ||
+    path.startsWith('/api/auth/reset-password') ||
+    path.startsWith('/api/auth/verify-email')
+  );
+}
+
+async function apiRequest<T = any>(path: string, options: RequestInit = {}, wakeRetries = 2): Promise<T> {
   const token = getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -61,34 +76,45 @@ async function apiRequest<T = any>(path: string, options: RequestInit = {}, wake
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
+  const fullUrl = `${API_URL}${path}`;
   let res: Response;
+
   try {
-    res = await fetch(`${API_URL}${path}`, { ...options, headers });
- } catch {
-  if (wakeRetries > 0) {
-    await new Promise(r => setTimeout(r, 2500));
-    return apiRequest<T>(path, options, wakeRetries - 1);
+    res = await fetch(fullUrl, { ...options, headers });
+  } catch (error) {
+    console.error('[API FAIL]', { url: fullUrl, status: 0, body: null, error });
+    const err: any = new Error('Network error — unable to reach server. Please check connection and try again.');
+    err.isNetworkError = true;
+    throw err;
   }
-  const err: any = new Error('Network error — please check connection.');
-  err.isNetworkError = true;
-  throw err;
-}
 
   const data = await res.json().catch(() => ({}));
 
   if (!res.ok) {
     let message = 'Request failed';
     const errVal = data?.error;
+
     if (typeof errVal === 'string') message = errVal;
-    else if (Array.isArray(errVal)) message = errVal.map((e: any) => { const f = Array.isArray(e?.path) ? e.path.join('.') : ''; return f ? (f + ': ' + (e?.message || 'invalid')) : (e?.message || JSON.stringify(e)); }).join('; ');
-    else if (errVal && typeof errVal === 'object') message = (errVal as any).message || JSON.stringify(errVal);
+    else if (Array.isArray(errVal)) {
+      message = errVal
+        .map((e: any) => {
+          const f = Array.isArray(e?.path) ? e.path.join('.') : '';
+          return f ? `${f}: ${e?.message || 'invalid'}` : (e?.message || JSON.stringify(e));
+        })
+        .join('; ');
+    } else if (errVal && typeof errVal === 'object') {
+      message = (errVal as any).message || JSON.stringify(errVal);
+    }
+
+    console.error('[API FAIL]', { url: fullUrl, status: res.status, body: data, message });
 
     if (/can'?t reach database server|timed out fetching|econnrefused/i.test(message) && wakeRetries > 0) {
-      await new Promise(r => setTimeout(r, 2500));
+      await new Promise((r) => setTimeout(r, 2500));
       return apiRequest<T>(path, options, wakeRetries - 1);
     }
 
-    if (isAuthFailure(res.status, message)) {
+    // Only treat as session expiry for protected endpoints, never for login/signup
+    if (!isAuthEndpoint(path) && isAuthFailure(res.status, message)) {
       clearSession();
       if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
         window.location.replace('/login');
@@ -98,14 +124,11 @@ async function apiRequest<T = any>(path: string, options: RequestInit = {}, wake
       throw err;
     }
 
-    if (/can'?t reach database server|timed out fetching|econnrefused/i.test(message)) {
-      throw new Error('Service is waking up — please try again.');
+    if (/prisma|Invalid `|Unknown argument|P\d{4}/i.test(message)) {
+      throw new Error('Something went wrong. Please try again or contact support.');
     }
-    // Hide Prisma/internal technical details from end users
-if (/prisma|Invalid `|Unknown argument|P\d{4}/i.test(message)) {
-  throw new Error('Something went wrong. Please try again or contact support.');
-}
-throw new Error(message);
+
+    throw new Error(message);
   }
 
   return data;
@@ -116,12 +139,16 @@ export const api = {
     apiRequest('/api/auth/register', { method: 'POST', body: JSON.stringify(body) }),
 
   login: async (email: string, password: string, deviceType: 'PHONE' | 'LAPTOP') => {
-    const res = await apiRequest('/api/auth/login', {
+    const data = await apiRequest<any>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password, deviceType }),
     });
-    saveSession(res.accessToken, res.refreshToken, res.user);
-    return res;
+    const accessToken = data.accessToken || data.token || data?.data?.accessToken;
+    if (!accessToken) {
+      throw new Error('Login succeeded but no token returned. Please contact support.');
+    }
+    saveSession(accessToken, data.refreshToken || '', data.user || null);
+    return data;
   },
 
   getAnalytics: () => apiRequest('/api/analytics/sales'),
@@ -154,13 +181,13 @@ export const api = {
   getSubscriptionStatus: () => apiRequest('/api/subscription/status'),
 
   verifySubscription: (reference: string) =>
-  apiRequest('/api/subscription/verify', { method: 'POST', body: JSON.stringify({ reference }) }),
+    apiRequest('/api/subscription/verify', { method: 'POST', body: JSON.stringify({ reference }) }),
 
-listMySubscriptionPayments: () => apiRequest('/api/subscription/payments'),
+  listMySubscriptionPayments: () => apiRequest('/api/subscription/payments'),
 
   initCheckout: () => apiRequest('/api/subscription/checkout', { method: 'POST' }),
 
-  getPlatformStatus: () => apiRequest('/api/platform/status'),
+  getPlatformStatus: () => apiRequest('/api/platform/public/status'),
 
   joinWaitlist: (body: { name: string; email: string; phone: string; businessName?: string }) =>
     apiRequest('/api/waitlist/join', { method: 'POST', body: JSON.stringify(body) }),

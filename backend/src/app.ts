@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+
 import authRoutes from './modules/auth.routes.js';
 import passwordResetRoutes from './modules/password-reset.routes.js';
 import receiptRoutes from './modules/receipt/receipt.routes.js';
@@ -15,32 +16,36 @@ import platformRoutes from './modules/platform/platform.routes.js';
 const app = express();
 
 app.use(helmet());
+
+const normalizeOrigin = (u?: string) => (u ? u.replace(/\/+$/, '') : '');
+
 const allowedOrigins = [
   'http://localhost:3000',
   'http://localhost:3001',
-  'https://linko-receipt-commercial-v1.vercel.app',
   'https://linkoreceipt.com.ng',
   'https://www.linkoreceipt.com.ng',
-  process.env.FRONTEND_URL,
+  'https://linko-receipt-commercial-v1.vercel.app',
+  normalizeOrigin(process.env.FRONTEND_URL),
 ].filter(Boolean) as string[];
+
 app.use(cors({
   origin: (origin, callback) => {
-    // Allow requests with no origin (mobile apps, Postman, curl)
     if (!origin) return callback(null, true);
+    const cleanOrigin = normalizeOrigin(origin);
+    if (allowedOrigins.includes(cleanOrigin)) return callback(null, true);
 
-    // Exact match to production/configured origins
-    if (allowedOrigins.includes(origin)) return callback(null, true);
-
-    // Allow Vercel preview URLs for this project
-    if (/^https:\/\/linko-receipt-commercial-v1-[a-z0-9]+-linko9\.vercel\.app$/.test(origin)) {
+    // Allow Vercel preview deployments for this project
+    if (/^https:\/\/linko-receipt-commercial-v1-[a-z0-9]+-linko9\.vercel\.app$/.test(cleanOrigin)) {
       return callback(null, true);
     }
 
-    // Block everything else
-    callback(new Error('Not allowed by CORS'));
+    return callback(new Error('Not allowed by CORS'));
   },
-  credentials: true
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
 }));
+
 app.use(express.json({ limit: '10mb' }));
 
 app.get('/health', (req, res) => {
@@ -57,24 +62,27 @@ app.use('/api/settings', settingsRoutes);
 app.use('/api/subscription', subscriptionRoutes);
 app.use('/api/platform', platformRoutes);
 
-app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-  // Log full error internally for debugging
+app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  // CORS rejection must return 403, not crash
+  if (String(err?.message || '').includes('Not allowed by CORS')) {
+    return res.status(403).json({ error: 'Origin not allowed by CORS' });
+  }
+
   console.error('[API ERROR]', {
     message: err?.message,
     code: err?.code,
     path: req.path,
     method: req.method,
-    stack: err?.stack
+    stack: err?.stack,
   });
 
-  // Prisma or technical errors → never expose details to the user
   const isPrisma = err?.code?.startsWith?.('P') || /prisma|Invalid `/i.test(String(err?.message || ''));
   if (isPrisma) {
     return res.status(500).json({ error: 'Something went wrong. Please try again or contact support.' });
   }
 
   res.status(err.status || 500).json({
-    error: process.env.NODE_ENV === 'production' ? 'Internal Server Error' : err.message,
+    error: process.env.NODE_ENV === 'production' ? 'Internal Server Error' : (err?.message || 'Internal Server Error'),
   });
 });
 
