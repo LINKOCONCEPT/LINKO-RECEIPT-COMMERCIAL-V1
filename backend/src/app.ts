@@ -39,7 +39,7 @@ app.use(cors({
       return callback(null, true);
     }
 
-    return callback(new Error('Not allowed by CORS'));
+    return callback(null, false);
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -63,7 +63,6 @@ app.use('/api/subscription', subscriptionRoutes);
 app.use('/api/platform', platformRoutes);
 
 app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  // CORS rejection must return 403, not crash
   if (String(err?.message || '').includes('Not allowed by CORS')) {
     return res.status(403).json({ error: 'Origin not allowed by CORS' });
   }
@@ -85,5 +84,6 @@ app.use((err: any, req: express.Request, res: express.Response, _next: express.N
     error: process.env.NODE_ENV === 'production' ? 'Internal Server Error' : (err?.message || 'Internal Server Error'),
   });
 });
+
 
 export default app;
