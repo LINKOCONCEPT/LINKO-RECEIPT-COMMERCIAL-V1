@@ -15,8 +15,6 @@ import platformRoutes from './modules/platform/platform.routes.js';
 
 const app = express();
 
-app.use(helmet());
-
 const normalizeOrigin = (u?: string) => (u ? u.replace(/\/+$/, '') : '');
 
 const allowedOrigins = [
@@ -28,13 +26,15 @@ const allowedOrigins = [
   normalizeOrigin(process.env.FRONTEND_URL),
 ].filter(Boolean) as string[];
 
-app.use(cors({
+const corsOptions: cors.CorsOptions = {
   origin: (origin, callback) => {
     if (!origin) return callback(null, true);
     const cleanOrigin = normalizeOrigin(origin);
-    if (allowedOrigins.includes(cleanOrigin)) return callback(null, true);
 
-    // Allow Vercel preview deployments for this project
+    if (allowedOrigins.includes(cleanOrigin)) {
+      return callback(null, true);
+    }
+
     if (/^https:\/\/linko-receipt-commercial-v1-[a-z0-9]+-linko9\.vercel\.app$/.test(cleanOrigin)) {
       return callback(null, true);
     }
@@ -44,7 +44,14 @@ app.use(cors({
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
-}));
+};
+
+// ✅ CORS FIRST — before helmet — so preflight is always answered cleanly
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
+
+// Helmet after CORS
+app.use(helmet());
 
 app.use(express.json({ limit: '10mb' }));
 
@@ -84,6 +91,5 @@ app.use((err: any, req: express.Request, res: express.Response, _next: express.N
     error: process.env.NODE_ENV === 'production' ? 'Internal Server Error' : (err?.message || 'Internal Server Error'),
   });
 });
-
 
 export default app;
