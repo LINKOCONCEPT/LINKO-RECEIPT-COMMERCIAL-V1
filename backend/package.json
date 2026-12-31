@@ -3,12 +3,12 @@
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
-  "scripts": {
-    "dev": "set NODE_OPTIONS=--dns-result-order=ipv4first && tsx watch src/server.ts",
-    "build": "npx prisma generate",
-    "start": "npx prisma generate && npx tsx src/server.ts",
-    "postinstall": "prisma generate"
-  },
+ "scripts": {
+  "dev": "set NODE_OPTIONS=--dns-result-order=ipv4first && tsx watch src/server.ts",
+  "build": "npx prisma generate",
+  "postinstall": "prisma generate",
+  "start": "npx prisma generate && npx tsx src/server.ts"
+},
   "keywords": [],
   "author": "",
   "license": "ISC",
