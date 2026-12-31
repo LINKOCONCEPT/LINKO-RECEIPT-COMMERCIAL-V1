@@ -1,4 +1,5 @@
 ﻿import { Router } from 'express';
+import { requireActiveSubscription } from '../../middleware/requireActiveSubscription.middleware.js';
 import {
   createReceipt,
   getReceipts,
@@ -10,10 +11,10 @@ import { requireAuth } from '../../middleware/auth.middleware.js';
 
 const router = Router();
 
-router.post('/create', requireAuth, createReceipt);
+router.post('/create', requireAuth, requireActiveSubscription, createReceipt);
 router.get('/', requireAuth, getReceipts);
-router.get('/:id', requireAuth, getSingleReceipt);
+router.post('/:id/payment', requireAuth, requireActiveSubscription, addPayment);
 router.post('/:id/payment', requireAuth, addPayment);
-router.delete('/:id', requireAuth, deleteReceipt);
-
+router.delete('/:id', requireAuth, requireActiveSubscription, deleteReceipt);
+router.get('/:id', requireAuth, getSingleReceipt);
 export default router;
