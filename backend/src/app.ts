@@ -48,8 +48,7 @@ const corsOptions: cors.CorsOptions = {
 
 // ✅ CORS FIRST — before helmet — so preflight is always answered cleanly
 app.use(cors(corsOptions));
-app.options('*', cors(corsOptions));
-
+app.options(/.*/, cors(corsOptions));
 // Helmet after CORS
 app.use(helmet());
 
