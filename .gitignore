@@ -21,3 +21,10 @@ build/
 .env
 .env.local
 *.log
+backend/misplaced-backup/
+backend/prisma-backups/
+backend/src/scripts/
+backend/src/lib/*.backup-*
+frontend/prisma/
+frontend/file.prisma
+file.prisma
