@@ -11,6 +11,7 @@ import { loadBackendData } from "@/lib/backend-sync";
 import { api, clearSession } from "@/lib/api";
 import { syncPendingReceipts, getPendingQueueCount } from "@/lib/offline-queue";
 import { saveSubCache, getSubCache } from "@/lib/sub-cache";
+import { ClearLocalModal, DeleteAccountModal } from '@/components/ConfirmModals';
 
 type Panel = "home" | "customers" | "sales" | "settings" | "book";
 type SettingsTab = "profile" | "branding" | "subscription" | "data";
@@ -73,6 +74,9 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
   const [myPayments, setMyPayments] = useState<any[]>([]);
   const [paymentSearch, setPaymentSearch] = useState("");
   const [liveCountdown, setLiveCountdown] = useState<string>("");
+  const [clearOpen, setClearOpen] = useState(false);
+const [deleteOpen, setDeleteOpen] = useState(false);
+const [deleting, setDeleting] = useState(false);
 
   const subStatus = subscription?.status || "LOADING";
   const isReadOnly = Boolean(subscription?.readOnly);
@@ -668,86 +672,86 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
             {isReadOnly && (<p className="hint">Read-Only mode: business settings cannot be changed until renewal.</p>)}
 
             <form className="settings-form" onSubmit={e => { e.preventDefault(); void saveSettings(e.currentTarget); }}>
-              <fieldset disabled={isReadOnly} style={{ border: "none", padding: 0, margin: 0 }}>
-                <div style={{ display: settingsTab === "profile" ? "block" : "none" }}>
-                  <label>Business name<input name="businessName" defaultValue={data.settings.businessName} required placeholder="Your registered or trading name" /></label>
-                  <label>Business phone number<input name="businessPhone" defaultValue={data.settings.businessPhone} placeholder="Business contact number" inputMode="tel" /></label>
-                  <label>Business email (optional)<input name="email" type="email" defaultValue={(data.settings as any).email || ""} placeholder="business@example.com" /></label>
-                  <label>Business address (optional)<input name="address" defaultValue={(data.settings as any).address || ""} placeholder="Street, city, state" /></label>
-                  <label>RC Number / CAC (optional)<input name="cacNumber" defaultValue={(data.settings as any).cacNumber || ""} placeholder="e.g. RC 10040021" /></label>
-                  <label>Business category (optional)
-                    <select name="businessCategory" defaultValue={(data.settings as any).businessCategory || ""}>
-                      <option value="">Select category…</option>
-                      <option value="Retail">Retail</option>
-                      <option value="Wholesale">Wholesale</option>
-                      <option value="Food & Restaurant">Food &amp; Restaurant</option>
-                      <option value="Services">Services</option>
-                      <option value="Fashion">Fashion</option>
-                      <option value="Electronics">Electronics</option>
-                      <option value="Pharmacy / Health">Pharmacy / Health</option>
-                      <option value="Logistics">Logistics</option>
-                      <option value="Construction">Construction</option>
-                      <option value="Other">Other</option>
-                    </select>
-                  </label>
-                  <label>Currency<select name="currency" defaultValue={data.settings.currency}>{CUR.map((c, i) => <option value={c[0]} key={`cur-${c[0]}-${i}`}>{c[2]} — {c[0]} ({c[1]})</option>)}</select></label>
-                  <p className="hint">Currency changes apply to new receipts. Existing saved receipts retain their recorded currency.</p>
-                  <label>Date format<select name="dateFormat" defaultValue={(data.settings as any).dateFormat || "DD/MM/YYYY"}><option value="DD/MM/YYYY">DD/MM/YYYY (Nigeria)</option><option value="MM/DD/YYYY">MM/DD/YYYY (US)</option></select></label>
-                  <button className="primary-btn wide" type="submit" disabled={busy}><Save size={17} /> {busy ? "Saving…" : "Save profile"}</button>
-                </div>
+  <fieldset style={{ border: "none", padding: 0, margin: 0 }}>
+    <div style={{ display: settingsTab === "profile" ? "block" : "none" }}>
+      <label>Business name<input name="businessName" defaultValue={data.settings.businessName} required placeholder="Your registered or trading name" disabled={isReadOnly} /></label>
+      <label>Business phone number<input name="businessPhone" defaultValue={data.settings.businessPhone} placeholder="Business contact number" inputMode="tel" /></label>
+      <label>Business email (optional)<input name="email" type="email" defaultValue={(data.settings as any).email || ""} placeholder="business@example.com" /></label>
+      <label>Business address (optional)<input name="address" defaultValue={(data.settings as any).address || ""} placeholder="Street, city, state" /></label>
+      <label>RC Number / CAC (optional)<input name="cacNumber" defaultValue={(data.settings as any).cacNumber || ""} placeholder="e.g. RC 10040021" /></label>
+      <label>Business category (optional)
+        <select name="businessCategory" defaultValue={(data.settings as any).businessCategory || ""}>
+          <option value="">Select category…</option>
+          <option value="Retail">Retail</option>
+          <option value="Wholesale">Wholesale</option>
+          <option value="Food & Restaurant">Food &amp; Restaurant</option>
+          <option value="Services">Services</option>
+          <option value="Fashion">Fashion</option>
+          <option value="Electronics">Electronics</option>
+          <option value="Pharmacy / Health">Pharmacy / Health</option>
+          <option value="Logistics">Logistics</option>
+          <option value="Construction">Construction</option>
+          <option value="Other">Other</option>
+        </select>
+      </label>
+      <label>Currency<select name="currency" defaultValue={data.settings.currency} disabled={isReadOnly}>{CUR.map((c, i) => <option value={c[0]} key={`cur-${c[0]}-${i}`}>{c[2]} — {c[0]} ({c[1]})</option>)}</select></label>
+      <p className="hint">Currency changes apply to new receipts. Existing saved receipts retain their recorded currency.</p>
+      <label>Date format<select name="dateFormat" defaultValue={(data.settings as any).dateFormat || "DD/MM/YYYY"} disabled={isReadOnly}><option value="DD/MM/YYYY">DD/MM/YYYY (Nigeria)</option><option value="MM/DD/YYYY">MM/DD/YYYY (US)</option></select></label>
+      <button className="primary-btn wide" type="submit" disabled={busy}><Save size={17} /> {busy ? "Saving…" : "Save profile"}</button>
+    </div>
 
-                <div style={{ display: settingsTab === "branding" ? "block" : "none" }}>
-                  <label>Bank name (optional)<input name="bankName" defaultValue={(data.settings as any).bankName || ""} placeholder="e.g. Zenith Bank" /></label>
-                  <label>Account number (optional)<input name="accountNumber" defaultValue={(data.settings as any).accountNumber || ""} placeholder="0123456789" inputMode="numeric" /></label>
-                  <label>Account name (optional)<input name="accountName" defaultValue={(data.settings as any).accountName || ""} placeholder="Business account name" /></label>
-                  <label style={{ display: "flex", alignItems: "center", gap: 8, flexDirection: "row" }}>
-                    <input type="checkbox" name="showBankDetails" defaultChecked={Boolean((data.settings as any).showBankDetails)} style={{ width: 16, height: 16, accentColor: "#0b1f3a" }} />
-                    Show bank details on receipts
-                  </label>
-                  <label>VAT percentage
-                    <select name="vatPercentage" defaultValue={Number((data.settings as any).vatPercentage) === 7.5 ? "7.5" : "0"}>
-                      <option value="0">0% (No VAT)</option>
-                      <option value="7.5">7.5% (Nigeria standard)</option>
-                    </select>
-                  </label>
-                  <label>Paper size<select name="paperSize" defaultValue={(data.settings as any).paperSize || "80mm"}><option value="58mm">58mm</option><option value="80mm">80mm</option><option value="A4">A4</option></select></label>
-                  <label>Footer message (optional)
-                    <textarea name="footerMessage" id="linko-footer-message" defaultValue={(data.settings as any).footerMessage || ""} placeholder="Leave empty for default: Thank you for your patronage." maxLength={200} rows={3} style={{ resize: "vertical", width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid #e5e0d5", fontFamily: "inherit", fontSize: 14 }} />
-                  </label>
-                  <button type="button" className="secondary-btn" style={{ marginBottom: 12 }} onClick={() => { const el = document.getElementById("linko-footer-message") as HTMLTextAreaElement | null; if (el) el.value = ""; }}>
-                    Reset footer to default
-                  </button>
-                  <label>Signature text (optional)<input name="signatureText" defaultValue={(data.settings as any).signatureText || ""} placeholder="e.g. Authorized signature" /></label>
-                  <label>Business logo URL (optional)
-                    <input name="logoUrl" defaultValue={(data.settings as any).logoUrl || ""} placeholder="https://.../shop-logo.png" onChange={e => setLogoPreview(e.target.value)} />
-                  </label>
-                  <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "8px 0 12px" }}>
-                    {logoPreview ? (
-                      <img src={logoPreview} alt="Business logo preview" style={{ width: 64, height: 64, objectFit: "contain", border: "1px solid #e5e0d5", borderRadius: 10, background: "#fff" }} onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
-                    ) : (
-                      <div style={{ width: 64, height: 64, borderRadius: "50%", border: "2px solid #c5a059", background: "#14233d", color: "#f5e6c8", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 24 }}>
-                        {(data.settings.businessName || "B").trim().charAt(0).toUpperCase()}
-                      </div>
-                    )}
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      <button type="button" className="secondary-btn" onClick={() => logoFileRef.current?.click()}>Upload / Change logo</button>
-                      <button type="button" className="secondary-btn" onClick={() => { const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null; if (input) input.value = ""; setLogoPreview(""); }}>Remove logo</button>
-                      <input ref={logoFileRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style={{ display: "none" }} onChange={e => { const file = e.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => { const dataUrl = String(reader.result || ""); const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null; if (input) input.value = dataUrl; setLogoPreview(dataUrl); }; reader.readAsDataURL(file); }} />
-                    </div>
-                  </div>
-                  <p className="hint">Logo must be an image (PNG, JPG, WebP, SVG). Leave empty to show business initial in gold circle. PDF not supported.</p>
-                  <button className="primary-btn wide" type="submit" disabled={busy}><Save size={17} /> {busy ? "Saving…" : "Save branding"}</button>
-                </div>
-              </fieldset>
-            </form>
+    <div style={{ display: settingsTab === "branding" ? "block" : "none" }}>
+      <label>Bank name (optional)<input name="bankName" defaultValue={(data.settings as any).bankName || ""} placeholder="e.g. Zenith Bank" disabled={isReadOnly} /></label>
+      <label>Account number (optional)<input name="accountNumber" defaultValue={(data.settings as any).accountNumber || ""} placeholder="0123456789" inputMode="numeric" disabled={isReadOnly} /></label>
+      <label>Account name (optional)<input name="accountName" defaultValue={(data.settings as any).accountName || ""} placeholder="Business account name" disabled={isReadOnly} /></label>
+      <label style={{ display: "flex", alignItems: "center", gap: 8, flexDirection: "row" }}>
+        <input type="checkbox" name="showBankDetails" defaultChecked={Boolean((data.settings as any).showBankDetails)} disabled={isReadOnly} style={{ width: 16, height: 16, accentColor: "#0b1f3a" }} />
+        Show bank details on receipts
+      </label>
+      <label>VAT percentage
+        <select name="vatPercentage" defaultValue={Number((data.settings as any).vatPercentage) === 7.5 ? "7.5" : "0"} disabled={isReadOnly}>
+          <option value="0">0% (No VAT)</option>
+          <option value="7.5">7.5% (Nigeria standard)</option>
+        </select>
+      </label>
+      <label>Paper size<select name="paperSize" defaultValue={(data.settings as any).paperSize || "80mm"} disabled={isReadOnly}><option value="58mm">58mm</option><option value="80mm">80mm</option><option value="A4">A4</option></select></label>
+      <label>Footer message (optional)
+        <textarea name="footerMessage" id="linko-footer-message" defaultValue={(data.settings as any).footerMessage || ""} placeholder="Leave empty for default: Thank you for your patronage." maxLength={200} rows={3} disabled={isReadOnly} style={{ resize: "vertical", width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid #e5e0d5", fontFamily: "inherit", fontSize: 14 }} />
+      </label>
+      <button type="button" className="secondary-btn" style={{ marginBottom: 12 }} disabled={isReadOnly} onClick={() => { const el = document.getElementById("linko-footer-message") as HTMLTextAreaElement | null; if (el) el.value = ""; }}>
+        Reset footer to default
+      </button>
+      <label>Signature text (optional)<input name="signatureText" defaultValue={(data.settings as any).signatureText || ""} placeholder="e.g. Authorized signature" disabled={isReadOnly} /></label>
+      <label>Business logo URL (optional)
+        <input name="logoUrl" defaultValue={(data.settings as any).logoUrl || ""} placeholder="https://.../shop-logo.png" disabled={isReadOnly} onChange={e => setLogoPreview(e.target.value)} />
+      </label>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "8px 0 12px" }}>
+        {logoPreview ? (
+          <img src={logoPreview} alt="Business logo preview" style={{ width: 64, height: 64, objectFit: "contain", border: "1px solid #e5e0d5", borderRadius: 10, background: "#fff" }} onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
+        ) : (
+          <div style={{ width: 64, height: 64, borderRadius: "50%", border: "2px solid #c5a059", background: "#14233d", color: "#f5e6c8", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 24 }}>
+            {(data.settings.businessName || "B").trim().charAt(0).toUpperCase()}
+          </div>
+        )}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className="secondary-btn" disabled={isReadOnly} onClick={() => logoFileRef.current?.click()}>Upload / Change logo</button>
+          <button type="button" className="secondary-btn" disabled={isReadOnly} onClick={() => { const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null; if (input) input.value = ""; setLogoPreview(""); }}>Remove logo</button>
+          <input ref={logoFileRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" disabled={isReadOnly} style={{ display: "none" }} onChange={e => { const file = e.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => { const dataUrl = String(reader.result || ""); const input = document.querySelector('input[name="logoUrl"]') as HTMLInputElement | null; if (input) input.value = dataUrl; setLogoPreview(dataUrl); }; reader.readAsDataURL(file); }} />
+        </div>
+      </div>
+      <p className="hint">Logo must be an image (PNG, JPG, WebP, SVG). Leave empty to show business initial in gold circle. PDF not supported.</p>
+      <button className="primary-btn wide" type="submit" disabled={busy || isReadOnly}><Save size={17} /> {busy ? "Saving…" : "Save branding"}</button>
+    </div>
+  </fieldset>
+</form>
 
-            {settingsTab === "subscription" && (
-              <>
-                <section className="linko-subscription-card" aria-labelledby="linko-subscription-title">
-                  <div className="linko-subscription-heading">
-                    <div><p className="eyebrow">ACCOUNT & MEMBERSHIP</p><h3 id="linko-subscription-title">Subscription &amp; Payments</h3></div>
-                    <span className={`linko-status-pill ${subStatus.toLowerCase()}`}>{subStatus.replace("_", " ")}</span>
-                  </div>
+{settingsTab === "subscription" && (
+  <>
+    <section className="linko-subscription-card" aria-labelledby="linko-subscription-title">
+      <div className="linko-subscription-heading">
+        <div><p className="eyebrow">ACCOUNT & MEMBERSHIP</p><h3 id="linko-subscription-title">Subscription &amp; Payments</h3></div>
+        <span className={`linko-status-pill ${subStatus.toLowerCase()}`}>{subStatus.replace("_", " ")}</span>
+      </div>
                   <div className="linko-id-panel">
                     <span className="linko-id-label">LINKO ID</span>
                     <strong className="linko-id-value">{linkoShortId}</strong>
@@ -828,7 +832,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                       <p style={{ fontSize: 11, color: "#6b7280", marginTop: 6, marginBottom: 0 }}>Downloads a JSON file of your settings, customers and receipts. Store it safely.</p>
                     </div>
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      <button className="secondary-btn" type="button" onClick={() => void handleClearData()}>Clear local data</button>
+                      <button className="secondary-btn" type="button" onClick={() => setClearOpen(true)}>Clear local data</button>
                       <button className="secondary-btn" type="button" onClick={openSubscriptionWhatsApp}>Help / WhatsApp us</button>
                     </div>
                     <div style={{ fontSize: 12, color: "#6b7280" }}>
@@ -837,7 +841,7 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
                       <a href="/about" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>About LINKO RECEIPT</a>
                     </div>
                     <div style={{ fontSize: 12, color: "#6b7280" }}>LINKO RECEIPT v{appVersion} · © {new Date().getFullYear()} LINKOCONCEPT LTD</div>
-                    <button className="secondary-btn" type="button" style={{ color: "#991b1b", borderColor: "#fca5a5" }} onClick={() => void handleDeleteAccount()}>Delete account</button>
+                    <button className="secondary-btn" type="button" style={{ color: "#991b1b", borderColor: "#fca5a5" }} onClick={() => setDeleteOpen(true)}>Delete account</button>
                   </div>
                 </div>
                 <div className="settings-language" style={{ marginTop: 16 }}>
@@ -1014,6 +1018,69 @@ export default function HomeApp({ userId, userEmail }: { userId: string; userEma
             </section>
           </div>
         )}
+
+        <ClearLocalModal
+          open={clearOpen}
+          onClose={() => setClearOpen(false)}
+          onConfirm={() => {
+            try {
+              if (typeof window !== 'undefined') {
+                localStorage.removeItem('linko_access_token');
+                localStorage.removeItem('linko_refresh_token');
+                localStorage.removeItem('linko_user');
+                localStorage.removeItem('linko_last_activity');
+              }
+              clearSession();
+            } catch {}
+            setClearOpen(false);
+            if (typeof window !== 'undefined') {
+              window.location.replace('/login');
+            }
+          }}
+        />
+
+        <DeleteAccountModal
+          open={deleteOpen}
+          busy={deleting}
+          onClose={() => setDeleteOpen(false)}
+          onSubmit={async ({ confirm, password }) => {
+            setDeleting(true);
+            try {
+              const token = typeof window !== 'undefined'
+                ? localStorage.getItem('linko_access_token')
+                : null;
+
+              const apiUrl = process.env.NEXT_PUBLIC_API_URL || '';
+              const res = await fetch(`${apiUrl}/api/auth/account`, {
+                method: 'DELETE',
+                headers: {
+                  'Content-Type': 'application/json',
+                  ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
+                body: JSON.stringify({ confirm, password }),
+              });
+
+              const data = await res.json().catch(() => ({}));
+
+              if (!res.ok) {
+                throw new Error(data?.error || 'Failed to delete account');
+              }
+
+              if (typeof window !== 'undefined') {
+                localStorage.removeItem('linko_access_token');
+                localStorage.removeItem('linko_refresh_token');
+                localStorage.removeItem('linko_user');
+                localStorage.removeItem('linko_last_activity');
+                clearSession();
+                window.location.replace('/login');
+              }
+            } catch (e: any) {
+              alert(e?.message || 'Failed to delete account');
+            } finally {
+              setDeleting(false);
+            }
+          }}
+        />
 
         <footer className="footer">
           {panel === "home" ? (
