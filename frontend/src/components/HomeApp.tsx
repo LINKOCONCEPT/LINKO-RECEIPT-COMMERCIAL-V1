@@ -8,7 +8,7 @@ import type { AppData, Customer, ReceiptRecord, PaymentMethod } from "@/lib/type
 import { cleanCustomerName, cleanCustomerPhone, normalizeCustomerPhone, validateCustomerName, validateCustomerPhone } from "@/lib/customer-validation";
 import { shareReceiptImage } from "@/lib/receipt-sharing";
 import { loadBackendData } from "@/lib/backend-sync";
-import { api, clearSession } from "@/lib/api";
+import { api, clearSession, getStoredUser } from "@/lib/api";
 import { syncPendingReceipts, getPendingQueueCount } from "@/lib/offline-queue";
 import { saveSubCache, getSubCache } from "@/lib/sub-cache";
 import { ClearLocalModal, DeleteAccountModal } from '@/components/ConfirmModals';
@@ -79,7 +79,13 @@ const [deleteOpen, setDeleteOpen] = useState(false);
 const [deleting, setDeleting] = useState(false);
 
   const subStatus = subscription?.status || "LOADING";
-  const isReadOnly = Boolean(subscription?.readOnly);
+  const storedUser = getStoredUser();
+const isPlatformOwner =
+  (storedUser as any)?.platformRole === 'PLATFORM_OWNER' ||
+  (storedUser as any)?.isPlatformAdmin === true;
+const isReadOnly = isPlatformOwner ? false : Boolean(subscription?.readOnly);
+
+
   const blockIfReadOnly = (msg = "Subscription expired. Account is in Read-Only mode. Renew to continue.") => {
     if (isReadOnly) { setNotice(msg); return true; }
     return false;
